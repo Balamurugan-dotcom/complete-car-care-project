@@ -13,6 +13,7 @@ import {
   Map as MapIcon,
   X,
   CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import { useCustomer } from '../context/CustomerContext';
 
@@ -20,7 +21,24 @@ export default function ServiceCentersPage() {
   const { customer, setSelectedCenterId, liveFranchises } = useCustomer();
   const navigate = useNavigate();
 
-  const [centers, setCenters] = useState([]);
+  const [centers, setCenters] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem('cccp_service_centers_cache');
+      const parsed = cached ? JSON.parse(cached) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [loading, setLoading] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem('cccp_service_centers_cache');
+      const parsed = cached ? JSON.parse(cached) : null;
+      return !(Array.isArray(parsed) && parsed.length > 0);
+    } catch {
+      return true;
+    }
+  });
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'map'
   const [pickupOnly, setPickupOnly] = useState(false);
@@ -29,21 +47,26 @@ export default function ServiceCentersPage() {
   const [selectedCenter, setSelectedCenter] = useState(null);
   const [highlightedId, setHighlightedId] = useState('');
 
-  useEffect(() => {
-    let active = true;
+  const fetchCenters = React.useCallback((force = false) => {
+    if (force) setLoading(true);
     fetch('/api/v1/public/service-centers')
       .then((r) => r.json())
       .then((json) => {
-        if (active && json?.success && Array.isArray(json.data)) {
+        if (json?.success && Array.isArray(json.data)) {
           setCenters(json.data);
+          try {
+            sessionStorage.setItem('cccp_service_centers_cache', JSON.stringify(json.data));
+          } catch {}
           if (json.data[0]?.id) setHighlightedId((prev) => prev || json.data[0].id);
         }
       })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [liveFranchises]);
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    fetchCenters(false);
+  }, [fetchCenters, liveFranchises]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -197,11 +220,24 @@ export default function ServiceCentersPage() {
         </div>
 
         {/* Results */}
-        {filtered.length === 0 ? (
+        {loading && centers.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-neutral-200 p-12 text-center space-y-3">
+            <Loader2 className="w-7 h-7 text-[#E5091B] animate-spin mx-auto" />
+            <p className="font-semibold text-sm text-[#171717]">Loading available service centers...</p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="bg-white rounded-2xl border border-neutral-200 p-12 text-center space-y-3">
             <p className="font-bold text-[#171717]">No service centers found near your selected location.</p>
-            <button onClick={() => setQuery('')} className="px-5 py-2 rounded-full bg-[#E5091B] text-white text-xs font-semibold">
-              Show All Service Centers
+            <button
+              onClick={() => {
+                setQuery('');
+                setPickupOnly(false);
+                fetchCenters(true);
+              }}
+              className="px-5 py-2 rounded-full bg-[#E5091B] text-white text-xs font-semibold inline-flex items-center gap-2"
+            >
+              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {loading ? 'Loading...' : 'Show All Service Centers'}
             </button>
           </div>
         ) : viewMode === 'map' ? (

@@ -59,8 +59,8 @@ export function LoginPage() {
   const location = useLocation();
   const returnTo = location.state?.from || sessionStorage.getItem('cccp_return_to') || '/dashboard';
   const redirectMsg = location.state?.message;
-  const [identifier, setIdentifier] = useState('arjun@example.com');
-  const [password, setPassword] = useState('Password@123');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);

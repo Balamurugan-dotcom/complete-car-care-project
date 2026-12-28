@@ -318,8 +318,16 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
     if (royaltyRule) franchise.royaltyRule = royaltyRule;
 
     if (kycStatus === 'verified' && !franchise.franchiseCode) {
-      const count = await Franchise.countDocuments({ franchiseCode: { $exists: true, $ne: null } });
-      franchise.franchiseCode = `FIC-FR-${String(count + 1).padStart(3, '0')}`;
+      const existing = await Franchise.find(
+        { franchiseCode: /^FIC-FR-\d+$/ },
+        { franchiseCode: 1 }
+      ).lean();
+      let maxNum = 0;
+      for (const doc of existing) {
+        const n = Number(String(doc.franchiseCode).replace('FIC-FR-', ''));
+        if (Number.isFinite(n) && n > maxNum) maxNum = n;
+      }
+      franchise.franchiseCode = `FIC-FR-${String(maxNum + 1).padStart(3, '0')}`;
     }
 
     let emailNotification = null;

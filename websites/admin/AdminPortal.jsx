@@ -2204,8 +2204,8 @@ export function AdminPortal() {
           }
           const grp = garageMap.get(gid);
           const gross = Number(s.royaltyBreakdown?.grossAmount || 0);
-          const royalty = Number(s.royaltyBreakdown?.companyRoyalty ?? Math.round((gross * commissionRate) / 100));
-          const net = Number(s.royaltyBreakdown?.franchisePayable ?? (gross - royalty));
+          const royalty = Number(((gross * commissionRate) / 100).toFixed(2));
+          const net = Number((gross - royalty).toFixed(2));
           grp.items.push({ ...s, _gross: gross, _royalty: royalty, _net: net });
           grp.totalGross += gross;
           grp.totalRoyalty += royalty;
@@ -2223,8 +2223,8 @@ export function AdminPortal() {
           }
           const grp = allGarageMap.get(gid);
           const gross = Number(s.royaltyBreakdown?.grossAmount || 0);
-          const royalty = Number(s.royaltyBreakdown?.companyRoyalty ?? Math.round((gross * commissionRate) / 100));
-          const net = Number(s.royaltyBreakdown?.franchisePayable ?? (gross - royalty));
+          const royalty = Number(((gross * commissionRate) / 100).toFixed(2));
+          const net = Number((gross - royalty).toFixed(2));
           grp.count += 1;
           if (s.settlementStatus === 'ready_for_payout') grp.readyCount += 1;
           else if (s.settlementStatus !== 'settled') grp.pendingCount += 1;

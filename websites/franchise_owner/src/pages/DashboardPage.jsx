@@ -17,7 +17,12 @@ export default function DashboardPage() {
   const { data } = useFranchise();
   const { bookings, jobs, technicians, inventory, invoices, notifications, emergencyBookings = [], kpis = {} } = data;
 
-  const totalRevenue = Number(kpis.revenue ?? invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0));
+  const grossRevenue = Number(kpis.revenue ?? invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0));
+  const royaltyRate = (() => {
+    const saved = Number(localStorage.getItem('fic_cccp_commission_rate'));
+    return Number.isFinite(saved) && saved >= 0 && saved <= 100 ? saved : 10;
+  })();
+  const totalRevenue = Number((grossRevenue - Number(((grossRevenue * royaltyRate) / 100).toFixed(2))).toFixed(2));
   const pendingPayments = Number(kpis.pendingPayments ?? invoices.filter((i) => i.status !== 'Paid').reduce((s, i) => s + i.total, 0));
   const lowStock = inventory.filter((p) => p.qty <= p.minQty);
 

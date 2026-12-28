@@ -477,6 +477,14 @@ router.post('/register/technician', async (req, res) => {
       dob,
       gender,
       employeeCode,
+      altPhone,
+      drivingLicenseNo,
+      idProofType,
+      idProofNumber,
+      payoutUpiId,
+      workShift,
+      employmentType,
+      emergencyContact,
     } = req.body || {};
 
     if (!name || !phone || !email || !password) {
@@ -547,6 +555,18 @@ router.post('/register/technician', async (req, res) => {
       experienceYears: Number(experienceYears) || 0,
       dob: dob || '',
       gender: gender || '',
+      altPhone: altPhone ? String(altPhone).trim() : '',
+      drivingLicenseNo: drivingLicenseNo ? String(drivingLicenseNo).trim() : '',
+      idProofType: idProofType ? String(idProofType).trim() : '',
+      idProofNumber: idProofNumber ? String(idProofNumber).trim() : '',
+      payoutUpiId: payoutUpiId ? String(payoutUpiId).trim() : '',
+      workShift: workShift ? String(workShift).trim() : 'General (9 AM - 6 PM)',
+      employmentType: employmentType ? String(employmentType).trim() : 'Full-Time',
+      emergencyContact: {
+        name: emergencyContact?.name ? String(emergencyContact.name).trim() : '',
+        relation: emergencyContact?.relation ? String(emergencyContact.relation).trim() : '',
+        phone: emergencyContact?.phone ? String(emergencyContact.phone).trim() : '',
+      },
     });
 
     const token = signToken(user, 'pending');

@@ -139,24 +139,154 @@ export default function DashboardPage() {
 
   const handleDownloadCard = () => {
     if (!membership) return;
-    const text = [
-      'CCCP Complete Car Care — Digital Car Wash Membership Card',
-      `Customer: ${customer?.name || 'Customer'}`,
-      `Membership ID: ${membership.id}`,
-      `Plan: ${membership.planName} (${membership.summary})`,
-      `Purchase Date: ${membership.purchaseDate}`,
-      `Expiry Date: ${membership.expiryDate}`,
-      `Credits: ${membership.totalCredits - membership.usedCredits} remaining of ${membership.totalCredits}`,
-      `Status: ${membership.status}`,
-    ].join('\n');
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${membership.id}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Digital Membership Card downloaded.');
+    const W = 1200;
+    const H = 680;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const roundRect = (x, y, w, h, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    };
+
+    // Card background gradient
+    roundRect(0, 0, W, H, 44);
+    ctx.clip();
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#0B162C');
+    grad.addColorStop(0.55, '#1D4ED8');
+    grad.addColorStop(1, '#2563EB');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Decorative gold accent arc (top-left)
+    ctx.fillStyle = 'rgba(245, 197, 66, 0.92)';
+    ctx.beginPath();
+    ctx.arc(80, 90, 210, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft glass glow (bottom-right)
+    const glow = ctx.createRadialGradient(W - 140, H - 100, 30, W - 140, H - 100, 340);
+    glow.addColorStop(0, 'rgba(255,255,255,0.22)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // Top-right status pill
+    const statusText = String(membership.status || 'Active').toUpperCase();
+    roundRect(W - 230, 56, 170, 50, 25);
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(110, 231, 183, 0.7)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ECFDF5';
+    ctx.font = '700 20px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(statusText, W - 145, 88);
+    ctx.textAlign = 'left';
+
+    // Gold pill badge
+    roundRect(68, 120, 340, 48, 24);
+    ctx.fillStyle = '#EAB308';
+    ctx.fill();
+    ctx.fillStyle = '#171717';
+    ctx.font = '800 18px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('CCCP DIGITAL WASH PASS', 98, 151);
+
+    // Plan name
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 62px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`${membership.planName} Plan`, 68, 248);
+
+    // Summary / Credits line
+    const remaining = Math.max(0, Number(membership.totalCredits || 0) - Number(membership.usedCredits || 0));
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = '600 24px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(
+      membership.summary || `${remaining} of ${membership.totalCredits || 0} Wash Credits Remaining`,
+      68,
+      298
+    );
+
+    // Divider line
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(68, 430);
+    ctx.lineTo(W - 68, 430);
+    ctx.stroke();
+
+    // Right QR Card box
+    roundRect(W - 290, 185, 222, 222, 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+
+    // Deterministic crisp QR pattern based on membership.id
+    const seedStr = String(membership.id || 'CCCP');
+    let seed = 0;
+    for (let i = 0; i < seedStr.length; i += 1) seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+    const grid = 9;
+    const cell = 14;
+    const startX = W - 290 + (222 - grid * cell) / 2;
+    const startY = 185 + 24;
+    ctx.fillStyle = '#0F172A';
+    for (let r = 0; r < grid; r += 1) {
+      for (let c = 0; c < grid; c += 1) {
+        const isCorner = (r < 3 && c < 3) || (r < 3 && c >= grid - 3) || (r >= grid - 3 && c < 3);
+        const hash = ((seed ^ (r * 73 + c * 179)) * 2654435761) >>> 0;
+        if (isCorner || hash % 2 === 0) {
+          ctx.fillRect(startX + c * cell, startY + r * cell, cell - 2, cell - 2);
+        }
+      }
+    }
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '800 17px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SCAN AT HUB', W - 179, 384);
+    ctx.textAlign = 'left';
+
+    // Metadata columns
+    const cols = [
+      { label: 'MEMBER', value: customer?.name || 'Customer', x: 68 },
+      { label: 'MEMBERSHIP ID', value: membership.id || '—', x: 330 },
+      { label: 'PURCHASED', value: membership.purchaseDate || '—', x: 680 },
+      { label: 'EXPIRES', value: membership.expiryDate || '—', x: 890 },
+    ];
+    cols.forEach((col) => {
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.font = '600 17px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(col.label, col.x, 488);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 24px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(col.value, col.x, 526);
+    });
+
+    // Bottom footer bar
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = '600 18px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`CREDITS: ${remaining} / ${membership.totalCredits || 0} REMAINING`, 68, 616);
+    ctx.textAlign = 'right';
+    ctx.fillText('CCCP Complete Car Care • Forge India Connect Pvt. Ltd.', W - 68, 616);
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${membership.id || 'CCCP-Membership-Card'}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Digital Membership Card image downloaded.');
+    }, 'image/png');
   };
 
   return (

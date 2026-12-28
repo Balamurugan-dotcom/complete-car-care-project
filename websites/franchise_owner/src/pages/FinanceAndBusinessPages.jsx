@@ -354,16 +354,124 @@ export function AnalyticsPage() {
 }
 
 export function NotificationsPage() {
-  const { data, markNotificationRead, markAllNotificationsRead } = useFranchise();
+  const { data, authUser, authToken, markNotificationRead, markAllNotificationsRead } = useFranchise();
   const navigate = useNavigate();
+  const [reason, setReason] = useState('');
+  const [eta, setEta] = useState('');
+  const [bookingId, setBookingId] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [replyMsg, setReplyMsg] = useState('');
+  const [replyErr, setReplyErr] = useState('');
+
+  const handleDelayReply = async (e) => {
+    e.preventDefault();
+    setReplyMsg('');
+    setReplyErr('');
+    if (!reason.trim()) {
+      setReplyErr('Please enter the reason for the delay.');
+      return;
+    }
+    if (!eta.trim()) {
+      setReplyErr('Please enter the estimated completion time.');
+      return;
+    }
+    const franchiseId = authUser?.franchiseId || data?.profile?.id || data?.profile?._id;
+    if (!franchiseId) {
+      setReplyErr('Unable to identify your franchise ID.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/v1/admin/franchises/${franchiseId}/delay-reply`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          reason: reason.trim(),
+          estimatedCompletion: eta.trim(),
+          bookingId: bookingId.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setReplyErr(json?.message || 'Failed to send delay response.');
+        return;
+      }
+      setReplyMsg('Response sent to Service Supervisor & Main Admin.');
+      setReason('');
+      setEta('');
+      setBookingId('');
+    } catch {
+      setReplyErr('Network error while sending delay response.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-semibold text-[#0F172A]">Notifications</h1>
+        <h1 className="text-2xl font-semibold text-[#0F172A]">Alerts &amp; Notifications</h1>
         <button onClick={markAllNotificationsRead} className="px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-medium">Mark All as Read</button>
       </div>
+
+      {/* Service Delay Warning Response Panel */}
+      <form onSubmit={handleDelayReply} className="bg-amber-50/70 rounded-2xl border border-amber-200 p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-amber-900">Respond to Service Delay Warning</h2>
+          <p className="text-xs text-amber-800/80 mt-0.5">
+            If your garage received a delay warning from the Service Supervisor, submit the reason and updated completion time here.
+          </p>
+        </div>
+        {replyErr && <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{replyErr}</p>}
+        {replyMsg && <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{replyMsg}</p>}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Booking ID (optional)</label>
+            <input
+              type="text"
+              value={bookingId}
+              onChange={(e) => setBookingId(e.target.value)}
+              placeholder="e.g., BK-1024"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:border-amber-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Estimated Completion Time *</label>
+            <input
+              type="text"
+              value={eta}
+              onChange={(e) => setEta(e.target.value)}
+              placeholder="e.g., Today 5:30 PM"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:border-amber-500"
+            />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">Reason for Delay *</label>
+          <textarea
+            rows={2}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Explain the reason for delay (e.g., waiting for spare part delivery)..."
+            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:border-amber-500"
+          />
+        </div>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold transition"
+          >
+            {submitting ? 'Sending Response...' : 'Send Delay Response'}
+          </button>
+        </div>
+      </form>
+
       {data.notifications.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[300px] flex flex-col items-center justify-center text-center p-8">
           <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
             <Bell className="w-7 h-7" strokeWidth={1.75} />
           </div>

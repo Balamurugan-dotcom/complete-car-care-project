@@ -247,24 +247,171 @@ export default function MyBookingsPage() {
   }, [mergedBookings, bookingTypeFilter, activeTab, searchId, vehicleFilter, dateFilter]);
 
   const handleDownloadInvoice = (b) => {
-    const content = [
-      `CCCP Complete Car Care - Service Invoice`,
-      `Booking ID: ${b.id}`,
-      `Date: ${b.date} | Time: ${b.timeSlot || '10:00 AM'}`,
-      `Vehicle: ${b.vehicleName || 'Car'} (${b.regNumber || ''})`,
-      `Service Center: ${b.centerName || 'CCCP Hub'}`,
-      `Services: ${b.serviceName || 'General Service'}`,
-      `Estimated / Final Amount: Rs. ${b.amount || 0}`,
-      `Payment Status: ${b.paymentStatus || 'Paid'}`,
-    ].join('\n');
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `CCCP-Invoice-${b.id}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(`Invoice downloaded for ${b.id}`);
+    const invoiceNo = `INV-${b.bookingCode || b.id}`;
+    const bookingRef = b.bookingCode || b.id;
+    const customerName = b.customerName || b.customerId?.name || 'Valued Customer';
+    const customerPhone = b.customerPhone || b.customerId?.phone || '—';
+    const customerEmail = b.customerEmail || b.customerId?.email || '—';
+    const centerName = b.centerName || b.franchiseId?.garageName || 'CCCP Service Hub';
+    const centerAddress = b.centerAddress || b.franchiseId?.address || 'Authorized FIC CCCP Workshop';
+    const centerPhone = b.centerPhone || b.franchiseId?.phone || '+91 80 4123 9000';
+    const vehName = b.vehicleName || `${b.vehicle?.make || ''} ${b.vehicle?.model || ''}`.trim() || 'Vehicle';
+    const regNo = b.regNumber || b.vehicle?.regNumber || '—';
+    const fuelType = b.fuelType || b.vehicle?.fuelType || '—';
+    const techName = b.technicianName || b.assignedTechId?.name || b.assignedTechnician?.name || '—';
+    const techCode = b.technicianCode || b.assignedTechId?.employeeCode || b.assignedTechnician?.techCode || '—';
+    const techPhone = b.technicianPhone || b.assignedTechId?.phone || b.assignedTechnician?.phone || '—';
+    const serviceTitle = b.serviceName || 'Complete Car Service';
+    const total = Number(b.amount ?? b.price ?? 0);
+    const gstAmount = Number(b.gstAmount ?? 0);
+    const subtotal = Math.max(0, total - gstAmount);
+    const advancePaid = Number(b.advancePaid ?? (String(b.paymentStatus || '').toUpperCase() === 'PAID' ? total : 0));
+    const balanceDue = Math.max(0, total - advancePaid);
+    const statusLabel = String(b.paymentStatus || 'PENDING').toUpperCase();
+    const statusColor = statusLabel === 'PAID' ? '#047857' : statusLabel === 'PARTIAL' ? '#B45309' : '#B91C1C';
+    const statusBg = statusLabel === 'PAID' ? '#ECFDF5' : statusLabel === 'PARTIAL' ? '#FFFBEB' : '#FEF2F2';
+    const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+    const issuedOn = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CCCP Invoice — ${bookingRef}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #171717; background: #fff; padding: 32px; font-size: 13px; line-height: 1.5; }
+    .invoice { max-width: 820px; margin: 0 auto; border: 1px solid #E5E7EB; border-radius: 12px; overflow: hidden; }
+    .top-bar { height: 6px; background: #E5091B; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; padding: 28px 32px; border-bottom: 1px solid #F1F5F9; }
+    .brand h1 { font-size: 24px; font-weight: 800; color: #E5091B; letter-spacing: -0.5px; }
+    .brand p { font-size: 11px; color: #64748B; text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
+    .inv-meta { text-align: right; }
+    .inv-meta h2 { font-size: 18px; font-weight: 800; color: #0F172A; }
+    .inv-meta p { font-size: 12px; color: #475569; margin-top: 2px; }
+    .badge { display: inline-block; margin-top: 8px; padding: 3px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; color: ${statusColor}; background: ${statusBg}; border: 1px solid ${statusColor}33; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; padding: 24px 32px; background: #FAFAFA; border-bottom: 1px solid #F1F5F9; }
+    .card h3 { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; color: #E5091B; margin-bottom: 6px; }
+    .card p { font-size: 12px; color: #334155; }
+    .card strong { color: #0F172A; }
+    .section { padding: 24px 32px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #64748B; background: #F8FAFC; padding: 10px 12px; border-bottom: 1px solid #E2E8F0; }
+    th.num, td.num { text-align: right; }
+    td { padding: 12px; border-bottom: 1px solid #F1F5F9; font-size: 13px; color: #1E293B; }
+    .summary { display: flex; justify-content: flex-end; margin-top: 16px; }
+    .summary table { width: 320px; margin-top: 0; }
+    .summary td { padding: 6px 8px; border-bottom: none; font-size: 13px; }
+    .summary tr.total td { border-top: 2px solid #0F172A; padding-top: 10px; font-size: 15px; font-weight: 800; color: #0F172A; }
+    .summary tr.paid td { color: #047857; font-weight: 700; }
+    .summary tr.due td { color: #B91C1C; font-weight: 700; }
+    .footer { padding: 20px 32px; background: #F8FAFC; border-top: 1px solid #E2E8F0; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #64748B; }
+    .note { padding: 0 32px 20px; font-size: 11px; color: #64748B; }
+    @media print {
+      body { padding: 0; }
+      .invoice { border: none; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="invoice">
+    <div class="top-bar"></div>
+    <div class="header">
+      <div class="brand">
+        <h1>CCCP</h1>
+        <p>Complete Car Care • Forge India Connect Pvt. Ltd.</p>
+      </div>
+      <div class="inv-meta">
+        <h2>TAX INVOICE</h2>
+        <p><strong>Invoice #:</strong> ${invoiceNo}</p>
+        <p><strong>Booking Ref:</strong> ${bookingRef}</p>
+        <p><strong>Issued On:</strong> ${issuedOn}</p>
+        <span class="badge">PAYMENT: ${statusLabel}</span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Billed To (Customer)</h3>
+        <p><strong>${customerName}</strong></p>
+        <p>Phone: ${customerPhone}</p>
+        <p>Email: ${customerEmail}</p>
+      </div>
+      <div class="card">
+        <h3>Service Center</h3>
+        <p><strong>${centerName}</strong></p>
+        <p>${centerAddress}</p>
+        <p>Contact: ${centerPhone}</p>
+      </div>
+      <div class="card">
+        <h3>Vehicle Details</h3>
+        <p><strong>${vehName}</strong></p>
+        <p>Registration No: <strong>${regNo}</strong></p>
+        <p>Fuel Type: ${fuelType}</p>
+      </div>
+      <div class="card">
+        <h3>Appointment &amp; Technician</h3>
+        <p>Date: <strong>${b.date || '—'}</strong> • ${b.timeSlot || '—'}</p>
+        <p>Technician: <strong>${techName}</strong> (${techCode})</p>
+        <p>Contact: ${techPhone}</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 48px;">#</th>
+            <th>Service Description</th>
+            <th class="num" style="width: 80px;">Qty</th>
+            <th class="num" style="width: 130px;">Unit Price</th>
+            <th class="num" style="width: 130px;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td><strong>${serviceTitle}</strong><br /><span style="font-size:11px;color:#64748B;">Authorized workshop service &amp; quality inspection</span></td>
+            <td class="num">1</td>
+            <td class="num">${fmt(subtotal)}</td>
+            <td class="num"><strong>${fmt(subtotal)}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="summary">
+        <table>
+          <tr><td>Subtotal</td><td class="num">${fmt(subtotal)}</td></tr>
+          <tr><td>GST (18%)</td><td class="num">${fmt(gstAmount)}</td></tr>
+          <tr class="total"><td>Total Amount</td><td class="num">${fmt(total)}</td></tr>
+          <tr class="paid"><td>Amount Paid</td><td class="num">${fmt(advancePaid)}</td></tr>
+          <tr class="due"><td>Remaining Balance</td><td class="num">${fmt(balanceDue)}</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="note">
+      <strong>Terms &amp; Warranty:</strong> This is a computer-generated invoice and does not require a physical signature. All services are covered under CCCP partner workshop terms. Please retain this invoice for service history and warranty claims.
+    </div>
+
+    <div class="footer">
+      <span>© ${new Date().getFullYear()} Forge India Connect Pvt. Ltd. • CCCP Complete Car Care</span>
+      <span>Booking ID: ${bookingRef}</span>
+    </div>
+  </div>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=900,height=750');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      showToast(`Invoice PDF ready for ${bookingRef}`);
+    } else {
+      showToast('Please allow pop-ups to download the PDF invoice.');
+    }
   };
 
   const handleRescheduleSubmit = async (e) => {
@@ -644,18 +791,19 @@ export default function MyBookingsPage() {
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      title="Delete booking"
-                      onClick={() => {
-                        if (window.confirm(`Are you sure you want to delete booking ${b.bookingCode || b.id} from your history?`)) {
-                          deleteBooking(b._id || b.id);
-                        }
-                      }}
-                      className="p-2 rounded-xl border border-[#E5E5E5] text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
-                    </button>
+                    {!['cancelled', 'completed', 'delivered'].includes(String(b.status || '').toLowerCase()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelReasonType('Change of plans');
+                          setCancelReasonNote('');
+                          setCancelModal(b);
+                        }}
+                        className="px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors"
+                      >
+                        Cancel Booking
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -706,7 +854,14 @@ export default function MyBookingsPage() {
                   <div className="p-6 space-y-6">
                     {/* 6-Stage Service Tracker */}
                     {detailBooking.status !== 'Cancelled' && (() => {
-                      const hasTech = Boolean(detailBooking.assignedTechId?.name || detailBooking.technicianName);
+                      const hasTech = Boolean(
+                        detailBooking.assignedTechId?.name ||
+                        detailBooking.technicianName ||
+                        detailBooking.assignedTechnician?.name ||
+                        detailBooking.technician?.fullName ||
+                        detailBooking.technician?.name ||
+                        detailBooking.technicianId
+                      );
                       const statusLower = String(detailBooking.status || '').toLowerCase();
                       const simpleStep = statusLower.includes('complet') || statusLower.includes('deliver') || statusLower.includes('closed')
                         ? 3

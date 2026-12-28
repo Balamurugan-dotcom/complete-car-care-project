@@ -360,6 +360,7 @@ export function FranchiseProvider({ children }) {
   });
   const refreshTimerRef = useRef(null);
   const abortControllerRef = useRef(null);
+  const inFlightRefreshRef = useRef(false);
 
   const authFetch = useCallback(
     async (url, options = {}) => {
@@ -384,9 +385,8 @@ export function FranchiseProvider({ children }) {
   const refreshLiveData = useCallback(async () => {
     if (!authToken) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
+    if (inFlightRefreshRef.current) return;
+    inFlightRefreshRef.current = true;
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setLoadingLive((prev) => prev || !data?.bookings?.length);
@@ -547,6 +547,7 @@ export function FranchiseProvider({ children }) {
         return next;
       });
     } finally {
+      inFlightRefreshRef.current = false;
       setLoadingLive(false);
     }
   }, [authToken, authFetch, authUser]);

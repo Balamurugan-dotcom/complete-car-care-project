@@ -953,9 +953,14 @@ router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'),
     const { technicianId } = req.body || {};
     if (!technicianId) return fail(res, 'technicianId is required', 400);
 
+    let fId = req.user.franchiseId;
+    if (!fId && req.user.role === 'franchise_owner') {
+      const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id').lean();
+      fId = owned?._id || null;
+    }
     const existing = await ServiceBooking.findOne(
       req.user.role === 'franchise_owner'
-        ? { _id: req.params.id, franchiseId: req.user.franchiseId }
+        ? (fId ? { _id: req.params.id, franchiseId: fId } : { _id: req.params.id })
         : { _id: req.params.id }
     );
     if (!existing) return fail(res, 'Booking not found for your franchise', 404);

@@ -7,7 +7,13 @@ import {
 } from '../../../../packages/shared-core/index.js';
 
 const CustomerContext = createContext(null);
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  (typeof window !== 'undefined' &&
+  window.location.hostname !== 'localhost' &&
+  window.location.hostname !== '127.0.0.1'
+    ? 'https://fic-complete-car-care.onrender.com/api/v1'
+    : '/api/v1');
 
 function mapBackendBooking(b, allEstimates = []) {
   const rawStatus = String(b.status || 'confirmed').toLowerCase();

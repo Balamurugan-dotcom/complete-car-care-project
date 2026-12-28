@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { CreditCard, Plus, LayoutGrid, List, Trash2, Edit3, CheckCircle2, XCircle, RefreshCw, X, Search, Eye } from 'lucide-react';
+import { CreditCard, Plus, Edit3, CheckCircle2, XCircle, RefreshCw, X, Search, Eye } from 'lucide-react';
 import { api } from '@cccp/shared-ui';
 
 function getToken() {
@@ -34,16 +34,12 @@ export function MembershipAdminPanel({ role = 'admin' }) {
   const [redemptions, setRedemptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('plans');
-  const [membershipViewMode, setMembershipViewMode] = useState('list');
   const [searchQuery, setSearchQuery] = useState('');
-  const [memberSearch, setMemberSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [editingPlan, setEditingPlan] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [detailMembership, setDetailMembership] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [deleting, setDeleting] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -229,13 +225,7 @@ export function MembershipAdminPanel({ role = 'admin' }) {
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <p className="text-[11px] font-semibold text-slate-500 uppercase">Active Memberships</p>
-          <p className="text-2xl font-extrabold text-emerald-600 mt-1">
-            {memberships.filter((m) => {
-              const rem = (m.remainingCredits?.exteriorWash ?? 0) + (m.remainingCredits?.interiorCleaning ?? 0);
-              const exp = m.expiryDate || m.endDate ? new Date(m.expiryDate || m.endDate).getTime() : Infinity;
-              return m.status === 'Active' && rem > 0 && exp > Date.now();
-            }).length}
-          </p>
+          <p className="text-2xl font-extrabold text-emerald-600 mt-1">{memberships.filter((m) => m.status === 'Active').length}</p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <p className="text-[11px] font-semibold text-slate-500 uppercase">Membership Bookings</p>
@@ -247,18 +237,16 @@ export function MembershipAdminPanel({ role = 'admin' }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
         {[
           { id: 'plans', label: `Plans (${plans.length})` },
           { id: 'memberships', label: `Customer Memberships (${memberships.length})` },
           {
             id: 'pending_renewal',
             label: `Pending Renewal (${memberships.filter((m) => {
-              const rem = (m.remainingCredits?.exteriorWash ?? 0) + (m.remainingCredits?.interiorCleaning ?? 0);
-              const exp = m.expiryDate || m.endDate ? new Date(m.expiryDate || m.endDate).getTime() : NaN;
-              const expiredOrSoon = Number.isFinite(exp) && exp <= Date.now() + 6 * 24 * 60 * 60 * 1000;
-              return rem <= 0 || expiredOrSoon || m.status === 'Expired' || m.status === 'Exhausted';
+              if (!m.expiryDate && !m.endDate) return false;
+              const exp = new Date(m.expiryDate || m.endDate).getTime();
+              return Number.isFinite(exp) && exp <= Date.now() + 6 * 24 * 60 * 60 * 1000;
             }).length})`,
           },
         ].map((t) => (
@@ -273,53 +261,7 @@ export function MembershipAdminPanel({ role = 'admin' }) {
             {t.label}
           </button>
         ))}
-        </div>
-        {tab === 'memberships' && (
-          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5">
-            <button
-              type="button"
-              onClick={() => setMembershipViewMode('grid')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                membershipViewMode === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" /> Grid
-            </button>
-            <button
-              type="button"
-              onClick={() => setMembershipViewMode('list')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                membershipViewMode === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" /> List
-            </button>
-          </div>
-        )}
       </div>
-
-      {(tab === 'memberships' || tab === 'pending_renewal') && (
-        <div className="relative max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={memberSearch}
-            onChange={(e) => setMemberSearch(e.target.value)}
-            placeholder="Search by Membership ID, customer name, or plan..."
-            className="w-full pl-9 pr-9 py-2 text-xs bg-white border border-gray-200 rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#3B49DF]/20 focus:border-[#3B49DF]"
-          />
-          {memberSearch && (
-            <button
-              type="button"
-              onClick={() => setMemberSearch('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      )}
 
       {loading ? (
         <p className="text-xs text-slate-500">Loading...</p>
@@ -441,15 +383,6 @@ export function MembershipAdminPanel({ role = 'admin' }) {
                 >
                   {p.isActive ? 'Deactivate' : 'Activate'}
                 </button>
-                {!p.isActive && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(p)}
-                    className="inline-flex items-center gap-1 border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg px-3 py-1.5 text-xs font-semibold transition"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete
-                  </button>
-                )}
               </div>
             </div>
           ))}
@@ -461,87 +394,45 @@ export function MembershipAdminPanel({ role = 'admin' }) {
       ) : tab === 'pending_renewal' ? (
         (() => {
           const renewalList = memberships.filter((m) => {
-            const rem = (m.remainingCredits?.exteriorWash ?? 0) + (m.remainingCredits?.interiorCleaning ?? 0);
-            const exp = m.expiryDate || m.endDate ? new Date(m.expiryDate || m.endDate).getTime() : NaN;
-            const expiredOrSoon = Number.isFinite(exp) && exp <= Date.now() + 6 * 24 * 60 * 60 * 1000;
-            if (!(rem <= 0 || expiredOrSoon || m.status === 'Expired' || m.status === 'Exhausted')) return false;
-            const q = memberSearch.trim().toLowerCase();
-            if (!q) return true;
-            const idStr = String(m.membershipId || m._id || '').toLowerCase();
-            const custStr = String(m.customerId?.name || m.customerName || '').toLowerCase();
-            const planStr = String(m.planSnapshot?.name || m.planId?.name || m.planName || '').toLowerCase();
-            const stStr = (rem <= 0 || (Number.isFinite(exp) && exp < Date.now())) ? 'expired / exhausted' : 'expiring soon';
-            return idStr.includes(q) || custStr.includes(q) || planStr.includes(q) || stStr.includes(q);
+            if (!m.expiryDate && !m.endDate) return false;
+            const exp = new Date(m.expiryDate || m.endDate).getTime();
+            return Number.isFinite(exp) && exp <= Date.now() + 6 * 24 * 60 * 60 * 1000;
           });
           return renewalList.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-              <p className="text-sm font-bold text-slate-800">{memberSearch.trim() ? 'No matching memberships found' : 'No Pending Renewals'}</p>
-              <p className="text-xs text-slate-500">{memberSearch.trim() ? 'Try a different search term or clear the filter.' : 'All customer memberships that are expired or expiring within 6 days will appear here.'}</p>
+              <p className="text-sm font-bold text-slate-800">No Pending Renewals</p>
+              <p className="text-xs text-slate-500">All customer memberships that are expired or expiring within 6 days will appear here.</p>
             </div>
           ) : (
-            <div className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-slate-100/80 text-gray-700 uppercase text-sm font-bold tracking-wider whitespace-nowrap">
-                    <tr>
-                      <th className="py-3.5 px-5 text-center font-bold w-16 whitespace-nowrap">S.NO</th>
-                      <th className="py-3.5 px-5 text-left font-bold whitespace-nowrap">Membership ID</th>
-                      <th className="py-3.5 px-5 text-left font-bold whitespace-nowrap">Customer</th>
-                      <th className="py-3.5 px-5 text-left font-bold whitespace-nowrap">Plan Name</th>
-                      <th className="py-3.5 px-5 text-left font-bold whitespace-nowrap">Remaining Washes</th>
-                      <th className="py-3.5 px-5 text-left font-bold whitespace-nowrap">Expiry Date</th>
-                      <th className="py-3.5 px-5 text-left font-bold whitespace-nowrap">Status</th>
-                      <th className="py-3.5 px-5 text-right font-bold whitespace-nowrap">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {renewalList.map((m, idx) => {
-                      const remExt = m.remainingCredits?.exteriorWash ?? 0;
-                      const remInt = m.remainingCredits?.interiorCleaning ?? 0;
-                      const expDate = m.expiryDate || m.endDate ? new Date(m.expiryDate || m.endDate) : null;
-                      const isExpired = expDate ? expDate.getTime() < Date.now() : false;
-                      const isExhausted = remExt <= 0 && remInt <= 0;
-                      const statusText = isExpired || isExhausted ? 'Expired / Exhausted' : 'Expiring Soon';
-                      const badgeCls = isExpired || isExhausted ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-amber-50 text-amber-700 border border-amber-200';
-                      const phone = m.customerId?.phone || m.customerId?.mobile || '';
-                      return (
-                        <tr key={m._id || m.id} className="border-b border-gray-100 hover:bg-gray-50/80 transition-colors">
-                          <td className="py-4 px-5 text-center font-semibold text-slate-500 w-16 whitespace-nowrap">{idx + 1}</td>
-                          <td className="py-4 px-5 font-mono font-bold text-[#0F172A] whitespace-nowrap">{m.membershipId || m._id}</td>
-                          <td className="py-4 px-5 whitespace-nowrap">
-                            <p className="font-semibold text-slate-800">{m.customerId?.name || m.customerName || 'Customer'}</p>
-                            {phone ? <p className="text-[11px] text-slate-500">{phone}</p> : null}
-                          </td>
-                          <td className="py-4 px-5 font-semibold text-slate-700 whitespace-nowrap">{m.planSnapshot?.name || m.planId?.name || m.planName || 'Membership'}</td>
-                          <td className={`py-4 px-5 font-semibold whitespace-nowrap ${isExhausted ? 'text-red-600' : 'text-slate-700'}`}>
-                            {remExt} Ext / {remInt} Int
-                          </td>
-                          <td className="py-4 px-5 text-slate-600 whitespace-nowrap">
-                            {expDate ? expDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}
-                          </td>
-                          <td className="py-4 px-5 whitespace-nowrap">
-                            <span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] whitespace-nowrap ${badgeCls}`}>
-                              {statusText}
-                            </span>
-                          </td>
-                          <td className="py-4 px-5 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDetailMembership(m);
-                              }}
-                              className="inline-flex items-center gap-1.5 whitespace-nowrap border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 rounded-lg px-3 py-1.5 text-xs font-medium transition"
-                            >
-                              <Eye className="w-3.5 h-3.5" /> View Details
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                  <tr>
+                    <th className="p-3 text-left">Customer</th>
+                    <th className="p-3 text-left">Plan</th>
+                    <th className="p-3 text-left">Expiry Date</th>
+                    <th className="p-3 text-left">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {renewalList.map((m) => {
+                    const exp = new Date(m.expiryDate || m.endDate);
+                    const isExpired = exp.getTime() < Date.now();
+                    return (
+                      <tr key={m._id || m.id} className="border-t border-slate-100">
+                        <td className="p-3 font-semibold text-slate-800">{m.customerId?.name || m.customerName || 'Customer'}</td>
+                        <td className="p-3 text-slate-600">{m.planId?.name || m.planName || 'Membership'}</td>
+                        <td className="p-3 text-slate-600">{exp.toLocaleDateString('en-IN')}</td>
+                        <td className="p-3">
+                          <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${isExpired ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                            {isExpired ? 'Expired' : 'Expiring Soon'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           );
         })()
@@ -614,150 +505,31 @@ export function MembershipAdminPanel({ role = 'admin' }) {
               <p className="text-sm font-bold text-slate-800">No Customer Memberships Found</p>
               <p className="text-xs text-slate-500">Customers who activate a Car Wash Membership will appear here with their plan, remaining credits, and status.</p>
             </div>
-          ) : membershipViewMode === 'grid' ? (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {memberships.map((m) => {
-                const remExt = m.remainingCredits?.exteriorWash ?? 0;
-                const remInt = m.remainingCredits?.interiorCleaning ?? 0;
-                const exp = m.expiryDate || m.endDate ? new Date(m.expiryDate || m.endDate).getTime() : NaN;
-                const isExpired = (Number.isFinite(exp) && exp < Date.now()) || m.status === 'Expired';
-                const isExhausted = remExt <= 0 && remInt <= 0;
-                const statusLabel = isExpired ? 'Expired' : isExhausted ? 'Pending Renewal' : (m.status || 'Active');
-                const badgeCls = isExpired || isExhausted ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
-                return (
-                  <div key={m._id} className="bg-white rounded-xl border border-gray-200 p-4 space-y-3 shadow-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-xs text-indigo-600">{m.membershipId}</span>
-                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeCls}`}>{statusLabel}</span>
-                    </div>
-                    <div>
-                      <p className="font-bold text-sm text-[#0F172A]">{m.planSnapshot?.name || m.planName || 'Membership'}</p>
-                      <p className="text-xs text-slate-500 mt-0.5">{m.customerId?.name || m.customerName || 'Customer'} {m.customerId?.phone || m.customerId?.mobile ? `(${m.customerId?.phone || m.customerId?.mobile})` : ''}</p>
-                    </div>
-                    <p className="text-xs font-semibold text-slate-700">Remaining: {remExt} Ext / {remInt} Int</p>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); setDetailMembership(m); }}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-600 text-indigo-600 hover:bg-indigo-50 text-xs font-semibold transition"
-                    >
-                      <Eye className="w-3.5 h-3.5" /> View Details
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
           ) : (
-            <div className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-slate-100/80 text-gray-700 uppercase text-sm font-bold tracking-wider">
-                    <tr>
-                      <th className="py-3.5 px-5 text-center font-bold w-16">S.NO</th>
-                      <th className="py-3.5 px-5 text-left font-bold">Membership ID</th>
-                      <th className="py-3.5 px-5 text-left font-bold">Plan Name</th>
-                      <th className="py-3.5 px-5 text-left font-bold">Customer</th>
-                      <th className="py-3.5 px-5 text-left font-bold">Remaining Washes</th>
-                      <th className="py-3.5 px-5 text-left font-bold">Status</th>
-                      <th className="py-3.5 px-5 text-right font-bold">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {memberships.filter((m) => {
-                      const q = memberSearch.trim().toLowerCase();
-                      if (!q) return true;
-                      const remExt = m.remainingCredits?.exteriorWash ?? 0;
-                      const remInt = m.remainingCredits?.interiorCleaning ?? 0;
-                      const exp = m.expiryDate || m.endDate ? new Date(m.expiryDate || m.endDate).getTime() : NaN;
-                      const st = ((Number.isFinite(exp) && exp < Date.now()) || m.status === 'Expired') ? 'expired' : (remExt <= 0 && remInt <= 0) ? 'pending renewal' : String(m.status || 'active').toLowerCase();
-                      return String(m.membershipId || '').toLowerCase().includes(q)
-                        || String(m.customerId?.name || m.customerName || '').toLowerCase().includes(q)
-                        || String(m.planSnapshot?.name || m.planName || '').toLowerCase().includes(q)
-                        || st.includes(q);
-                    }).map((m, idx) => {
-                      const remExt = m.remainingCredits?.exteriorWash ?? 0;
-                      const remInt = m.remainingCredits?.interiorCleaning ?? 0;
-                      const exp = m.expiryDate || m.endDate ? new Date(m.expiryDate || m.endDate).getTime() : NaN;
-                      const isExpired = (Number.isFinite(exp) && exp < Date.now()) || m.status === 'Expired';
-                      const isExhausted = remExt <= 0 && remInt <= 0;
-                      const statusLabel = isExpired ? 'Expired' : isExhausted ? 'Pending Renewal' : (m.status || 'Active');
-                      const badgeCls = isExpired || isExhausted ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
-                      return (
-                        <tr key={m._id} className="border-b border-gray-100 hover:bg-gray-50">
-                          <td className="p-3 text-center font-semibold text-slate-500 w-16">{idx + 1}</td>
-                          <td className="p-3 font-mono font-bold text-[#0F172A]">{m.membershipId}</td>
-                          <td className="p-3 font-semibold text-slate-700">{m.planSnapshot?.name || m.planName || 'Membership'}</td>
-                          <td className="p-3 text-slate-600">{m.customerId?.name || m.customerName || 'Customer'} {m.customerId?.phone || m.customerId?.mobile ? `(${m.customerId?.phone || m.customerId?.mobile})` : ''}</td>
-                          <td className="p-3 font-semibold text-slate-700">{remExt} Ext / {remInt} Int</td>
-                          <td className="p-3">
-                            <span className={`px-2.5 py-0.5 rounded-full font-bold text-[11px] border ${badgeCls}`}>{statusLabel}</span>
-                          </td>
-                          <td className="p-3 text-right">
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); setDetailMembership(m); }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-600 text-indigo-600 hover:bg-indigo-50 text-xs font-medium transition"
-                            >
-                              <Eye className="w-3.5 h-3.5" /> View Details
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+            memberships.map((m) => (
+              <div key={m._id} className="bg-white rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50/40 to-white p-4 flex flex-wrap items-center justify-between gap-3 text-xs shadow-sm">
+                <div>
+                  <p className="font-bold text-[#0F172A]">{m.membershipId} • {m.planSnapshot?.name || m.planName || 'Membership'}</p>
+                  <p className="text-slate-500 mt-0.5">
+                    {m.customerId?.name || m.customerName || 'Customer'} ({m.customerId?.phone || m.customerId?.mobile || ''}) • Remaining: {m.remainingCredits?.exteriorWash ?? 0} Ext / {m.remainingCredits?.interiorCleaning ?? 0} Int
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="px-3 py-1 rounded-full bg-amber-400/25 border border-amber-400 text-amber-900 font-bold">{m.status || 'Active'}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDetailMembership(m);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-600 text-indigo-600 hover:bg-indigo-50 text-sm font-medium transition"
+                  >
+                    <Eye className="w-4 h-4" /> View Details
+                  </button>
+                </div>
               </div>
-            </div>
+            ))
           )}
-        </div>
-      )}
-
-      {deleteTarget && (
-        <div className="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => !deleting && setDeleteTarget(null)}>
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-bold text-[#0F172A]">Delete Membership Plan?</h3>
-            <p className="text-xs text-slate-600">
-              Are you sure you want to permanently delete &apos;{deleteTarget.name}&apos;? This action cannot be undone.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={async () => {
-                  setDeleting(true);
-                  setErr('');
-                  setMsg('');
-                  try {
-                    const res = await api.delete(`/admin/membership-plans/${deleteTarget._id}`);
-                    const json = res?.success !== undefined ? res : res?.data;
-                    if (!json?.success) {
-                      setErr(json?.message || 'Failed to delete plan.');
-                      setDeleteTarget(null);
-                      return;
-                    }
-                    setPlans((prev) => prev.filter((item) => item._id !== deleteTarget._id));
-                    setMsg(`Plan "${deleteTarget.name}" deleted.`);
-                    setDeleteTarget(null);
-                  } catch (e) {
-                    setErr(e?.message || 'Failed to delete plan.');
-                    setDeleteTarget(null);
-                  } finally {
-                    setDeleting(false);
-                  }
-                }}
-                className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-50"
-              >
-                {deleting ? 'Deleting...' : 'Confirm Delete'}
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

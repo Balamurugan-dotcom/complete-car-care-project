@@ -40,8 +40,6 @@ import {
   Building2,
   X,
   FileText,
-  Copy,
-  Check,
 } from 'lucide-react';
 import { useCustomer } from '../context/CustomerContext';
 import InsuranceApplicationForm from '../components/InsuranceApplicationForm';
@@ -61,8 +59,8 @@ export function LoginPage() {
   const location = useLocation();
   const returnTo = location.state?.from || sessionStorage.getItem('cccp_return_to') || '/dashboard';
   const redirectMsg = location.state?.message;
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
+  const [identifier, setIdentifier] = useState('arjun@example.com');
+  const [password, setPassword] = useState('Password@123');
   const [show, setShow] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
@@ -1148,7 +1146,6 @@ export function ProfilePage() {
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState(null);
-  const [copiedId, setCopiedId] = useState(false);
 
   const [form, setForm] = useState({
     name: customer.name || '',
@@ -1428,24 +1425,7 @@ export function ProfilePage() {
               {initials}
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-extrabold text-[#171717] truncate">{customer.name || 'Customer Account'}</h1>
-                {customer.userCode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(customer.userCode);
-                      setCopiedId(true);
-                      setTimeout(() => setCopiedId(false), 1800);
-                    }}
-                    title="Copy your unique User ID"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] font-mono text-xs font-bold hover:bg-[#FEE2E2] transition cursor-pointer"
-                  >
-                    <span>ID: {customer.userCode}</span>
-                    {copiedId ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
-                  </button>
-                )}
-              </div>
+              <h1 className="text-2xl font-extrabold text-[#171717] truncate">{customer.name || 'Customer Account'}</h1>
               <p className="text-sm text-[#666666] mt-0.5 truncate">
                 Registered Vehicle Owner · {customer.email || '—'} {customer.phone || customer.mobile ? `· ${customer.phone || customer.mobile}` : ''}
               </p>
@@ -2276,32 +2256,6 @@ export function BookServicePage() {
   }, [ctrId]);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [slot, setSlot] = useState('10:00 AM - 12:00 PM');
-  const [bookedSlots, setBookedSlots] = useState([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-
-  useEffect(() => {
-    const fId = centerId || '';
-    if (!fId || !date) {
-      setBookedSlots([]);
-      return;
-    }
-    let active = true;
-    setLoadingSlots(true);
-    fetch(`/api/v1/public/available-slots?franchiseId=${encodeURIComponent(fId)}&date=${encodeURIComponent(date)}`)
-      .then((r) => r.json())
-      .then((json) => {
-        if (active && json?.success && Array.isArray(json.data?.bookedSlots)) {
-          setBookedSlots(json.data.bookedSlots);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoadingSlots(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [centerId, date]);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(null);
@@ -3164,36 +3118,14 @@ export function BookServicePage() {
                   })()}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                    Time Slot {loadingSlots && <span className="text-[11px] font-normal text-slate-400">(Checking availability...)</span>}
-                  </label>
-                  <select
-                    value={slot}
-                    onChange={(e) => setSlot(e.target.value)}
-                    className={`w-full px-4 py-3 rounded-xl border text-sm bg-white ${
-                      bookedSlots.includes(slot) ? 'border-red-500 text-red-700' : ''
-                    }`}
-                  >
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Time Slot</label>
+                  <select value={slot} onChange={(e) => setSlot(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm bg-white">
                     <option value="Any Time">Any Time (Flexible)</option>
-                    {[
-                      '09:00 AM - 11:00 AM',
-                      '10:00 AM - 12:00 PM',
-                      '02:00 PM - 04:00 PM',
-                      '04:00 PM - 06:00 PM',
-                    ].map((s) => {
-                      const isBooked = bookedSlots.includes(s);
-                      return (
-                        <option key={s} value={s} disabled={isBooked}>
-                          {isBooked ? `${s} — Already Booked` : s}
-                        </option>
-                      );
-                    })}
+                    <option>09:00 AM - 11:00 AM</option>
+                    <option>10:00 AM - 12:00 PM</option>
+                    <option>02:00 PM - 04:00 PM</option>
+                    <option>04:00 PM - 06:00 PM</option>
                   </select>
-                  {bookedSlots.includes(slot) && (
-                    <p className="text-xs text-[#E5091B] mt-1 font-medium">
-                      This slot is already booked for the selected workshop and date. Please choose another slot.
-                    </p>
-                  )}
                 </div>
               </div>
             )}
@@ -3721,7 +3653,7 @@ export function BookServicePage() {
                           membershipId: selectedMembership._id,
                           vehicleId: vehId,
                           franchiseId: ctrId,
-                          serviceType: (selectedMembership.remainingCredits?.exteriorWash || 0) > 0 ? 'exterior_wash' : 'interior_cleaning',
+                          serviceType: 'exterior_wash',
                           bookingDate: date,
                           bookingSlot: slot,
                         }),

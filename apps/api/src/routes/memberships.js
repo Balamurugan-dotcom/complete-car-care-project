@@ -7,7 +7,6 @@ import { Franchise } from '../models/Franchise.js';
 import { User } from '../models/User.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { notify } from '../services/notificationService.js';
-import { nextMembershipBookingCode, nextRedemptionCode } from '../utils/idGenerator.js';
 
 const router = express.Router();
 
@@ -147,25 +146,6 @@ router.patch('/admin/membership-plans/:id/status', verifyJWT, authorizeRoles('ad
 // ==========================================
 // 2. CUSTOMER MEMBERSHIPS
 // ==========================================
-router.delete('/admin/membership-plans/:id', verifyJWT, authorizeRoles('admin', 'service_sup'), async (req, res) => {
-  try {
-    const activeCount = await Membership.countDocuments({
-      planId: req.params.id,
-      status: 'Active',
-      expiryDate: { $gte: new Date() },
-    });
-    if (activeCount > 0) {
-      return fail(res, 'Cannot delete plan with active customer memberships', 400);
-    }
-    const deleted = await MembershipPlan.findByIdAndDelete(req.params.id);
-    if (!deleted) return fail(res, 'Membership plan not found', 404);
-    emitRealtimeEvent({ event: 'membership_plan:updated', data: deleted, isPublic: true });
-    return ok(res, 'Membership plan deleted', deleted);
-  } catch (err) {
-    return fail(res, err.message || 'Failed to delete plan', 400);
-  }
-});
-
 router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), async (req, res) => {
   try {
     const { planId, vehicleId, paymentTransactionId, paymentMode, paymentMethod, demoOutcome, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
@@ -390,9 +370,19 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
         ...(req.user.role === 'customer' ? { customerId: req.user._id } : {}),
         status: 'Active',
         expiryDate: { $gte: new Date() },
-        [`remainingCredits.${creditCategory}`]: { $gte: 1 },
+        $expr: {
+          $gte: [
+            {
+              $subtract: [
+                { $ifNull: [`$remainingCredits.${creditCategory}`, 0] },
+                { $ifNull: [`$reservedCredits.${creditCategory}`, 0] },
+              ],
+            },
+            1,
+          ],
+        },
       },
-      { $inc: { [`remainingCredits.${creditCategory}`]: -1, [`usedCredits.${creditCategory}`]: 1 } },
+      { $inc: { [`reservedCredits.${creditCategory}`]: 1 } },
       { new: true }
     );
     if (!mem) {
@@ -407,10 +397,8 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
       return fail(res, `Insufficient ${creditCategory} credits`, 400);
     }
 
-    const memBookingCode = await nextMembershipBookingCode();
     const booking = await MembershipBooking.create({
-      bookingId: memBookingCode,
-      customerUserCode: req.user.userCode || '',
+      bookingId: `MBK-${Date.now().toString(36).toUpperCase()}`,
       membershipId: mem._id,
       customerId: mem.customerId,
       vehicleId: mem.vehicleId,
@@ -423,12 +411,20 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
       bookingStatus: 'Pending',
     });
 
-    emitRealtimeEvent({
-      event: 'membership.balance.updated',
-      data: mem,
-      userIds: [booking.customerId],
-      roles: ['franchise_owner', 'service_sup', 'admin'],
-    });
+    const creditField = req.body.serviceType === 'interior_cleaning' ? 'interiorCleaning' : 'exteriorWash';
+    const updatedMem = await Membership.findOneAndUpdate(
+      { _id: mem._id, status: 'Active', [`remainingCredits.${creditField}`]: { $gt: 0 } },
+      { $inc: { [`remainingCredits.${creditField}`]: -1, [`usedCredits.${creditField}`]: 1 } },
+      { new: true }
+    );
+    if (updatedMem) {
+      emitRealtimeEvent({
+        event: 'membership.balance.updated',
+        data: updatedMem,
+        userIds: [booking.customerId],
+        roles: ['franchise_owner', 'service_sup', 'admin'],
+      });
+    }
 
     if (franchiseId) {
       const fr = await Franchise.findById(franchiseId).select('ownerId').lean().catch(() => null);
@@ -675,7 +671,7 @@ router.post('/membership-bookings/:id/approve', verifyJWT, authorizeRoles('servi
     await mem.save();
 
     await MembershipRedemption.create({
-      redemptionId: await nextRedemptionCode(),
+      redemptionId: `RED-${Date.now().toString(36).toUpperCase()}`,
       membershipId: mem._id,
       bookingId: booking._id,
       customerId: booking.customerId,
@@ -889,7 +885,7 @@ router.post('/membership-bookings/:id/complete-service', verifyJWT, authorizeRol
     await booking.save();
 
     const redemption = await MembershipRedemption.create({
-      redemptionId: await nextRedemptionCode(),
+      redemptionId: `RED-${Date.now().toString().slice(-6)}`,
       membershipId: updatedMem._id,
       bookingId: booking._id,
       customerId: booking.customerId,

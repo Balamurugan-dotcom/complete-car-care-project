@@ -280,7 +280,7 @@ export function CustomerProvider({ children }) {
       if (!tk) return;
       try {
         const headers = { Authorization: `Bearer ${tk}` };
-        const [vehRes, bkRes, sosRes, insRes, notifRes, memRes, memBkRes] = await Promise.all([
+        const [vehRes, bkRes, sosRes, insRes, notifRes, memRes] = await Promise.all([
           fetch(`${API_BASE}/vehicles`, { headers }).then((r) => r.json()).catch(() => null),
           fetch(`${API_BASE}/bookings`, { headers }).then((r) => r.json()).catch(() => null),
           fetch(`${API_BASE}/emergency-bookings`, { headers }).then((r) => r.json()).catch(() => null),
@@ -305,7 +305,6 @@ export function CustomerProvider({ children }) {
             ...base,
             id: mb.bookingCode || mb._id || base.id,
             _id: mb._id,
-            customerQuery: mb.customerQuery || base.customerQuery || null,
             bookingType: 'membership',
             isMembershipBooking: true,
             membershipId: mb.membershipId?.membershipId || mb.membershipId || '',
@@ -555,12 +554,9 @@ export function CustomerProvider({ children }) {
       return {
         ...base,
         id: user._id || base.id,
-        userCode: user.userCode || base.userCode || '',
-        role: user.role || base.role || 'customer',
         name: displayName,
         email: user.email || fallback.email || base.email,
         mobile: user.phone || fallback.mobile || base.mobile,
-        phone: user.phone || fallback.mobile || base.phone || base.mobile,
         city: user.city || fallback.city || base.city || 'Bengaluru',
         pincode: user.pincode || fallback.pincode || base.pincode || '560038',
         referralCode: user.referralCode || base.referralCode || '',
@@ -594,12 +590,6 @@ export function CustomerProvider({ children }) {
         };
       }
       const { token, user } = payload.data;
-      if (user?.role && user.role !== 'customer') {
-        return {
-          success: false,
-          message: 'Please use a Customer account to log in here.',
-        };
-      }
       localStorage.setItem('cccp_customer_token', token);
       setAuthToken(token);
       realtimeClient.updateToken(token);

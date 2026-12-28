@@ -28,6 +28,7 @@ import {
   fetchDashboardApi,
   fetchBookingsApi,
   fetchTechniciansApi,
+  normalizeTechnician,
   fetchEmergencyBookingsApi,
   fetchInventoryApi,
   fetchSettlementsApi,
@@ -40,6 +41,7 @@ import {
   updateEmergencyStatusApi,
   markNotificationReadApi,
   markAllNotificationsReadApi,
+  submitDelayReplyApi,
 } from './src/services/api';
 import { franchiseRealtime } from './src/services/realtime';
 import { EVENT_GROUPS } from './src/shared';
@@ -125,15 +127,24 @@ export default function App() {
   }, []);
 
   const refreshLiveData = useCallback(async () => {
+    let techLoadedCount = 0;
+    let dashStaff = [];
     await Promise.allSettled([
       fetchDashboardApi().then((res) => {
         if (res?.kpis) setDashboardKpis(res.kpis);
+        if (Array.isArray(res?.staff)) {
+          dashStaff = res.staff
+            .filter((u) => !u.role || u.role === 'technician')
+            .map(normalizeTechnician);
+        }
       }),
       fetchBookingsApi().then((res) => {
         setBookings(Array.isArray(res) ? res : []);
       }),
       fetchTechniciansApi().then((res) => {
-        setTechnicians(Array.isArray(res) ? res : []);
+        const list = Array.isArray(res) ? res : [];
+        techLoadedCount = list.length;
+        if (list.length > 0) setTechnicians(list);
       }),
       fetchEmergencyBookingsApi().then((res) => {
         setEmergencies(Array.isArray(res) ? res : []);
@@ -151,6 +162,9 @@ export default function App() {
         if (res) setNotifications(Array.isArray(res.items) ? res.items : []);
       }),
     ]);
+    if (techLoadedCount === 0) {
+      setTechnicians(dashStaff);
+    }
   }, []);
 
   const scheduleRefresh = useCallback(() => {
@@ -419,6 +433,15 @@ export default function App() {
     }
   };
 
+  const handleSubmitDelayReply = async ({ reason, eta, bookingCode }) => {
+    const franchiseId = user?.franchiseId || user?.franchise?._id || user?.id;
+    if (!franchiseId) {
+      throw new Error('Unable to identify your franchise ID.');
+    }
+    await submitDelayReplyApi(franchiseId, { reason, eta, bookingCode });
+    await refreshLiveData();
+  };
+
   const handleLogout = async () => {
     setLogoutModalVisible(false);
     await unregisterDeviceToken();
@@ -496,6 +519,7 @@ export default function App() {
           <FranchiseTechniciansScreen
             technicians={technicians}
             onToggleTech={handleToggleTech}
+            onRefresh={refreshLiveData}
           />
         )}
         {screen === 'Revenue' && (
@@ -529,6 +553,8 @@ export default function App() {
         {screen === 'Notifications' && (
           <FranchiseNotificationsScreen
             notifications={notifications}
+            franchiseId={user?.franchiseId || user?.franchise?._id || user?.id || ''}
+            onSubmitDelayReply={handleSubmitDelayReply}
             onMarkAllRead={markAllRead}
             onMarkRead={markRead}
             onBack={() => navigate('Home')}

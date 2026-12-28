@@ -390,7 +390,9 @@ export function NotificationsPage() {
         },
         body: JSON.stringify({
           reason: reason.trim(),
+          eta: eta.trim(),
           estimatedCompletion: eta.trim(),
+          bookingCode: bookingId.trim() || undefined,
           bookingId: bookingId.trim() || undefined,
         }),
       });

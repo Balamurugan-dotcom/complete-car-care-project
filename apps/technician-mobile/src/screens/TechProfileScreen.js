@@ -66,7 +66,7 @@ function SectionHeader({ icon: Icon, title }) {
 function buildProfileFromUser(u) {
   return {
     fullName: u?.name || '',
-    techId: u?.employeeCode || u?._id || '—',
+    techId: u?.userCode || u?.employeeCode || u?._id || '—',
     designation: u?.designation || 'Technician',
     email: u?.email || '',
     mobile: u?.mobile || u?.phone || '',
@@ -354,6 +354,10 @@ export default function TechProfileScreen({
               <LogOut size={18} color={COLORS.primary} strokeWidth={1.75} />
               <Text style={styles.logoutText}>Logout</Text>
             </TouchableOpacity>
+
+            <Text style={{ fontSize: 10.5, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6 }}>
+              © Copyright reserved to Forge India Connect Pvt. Ltd.
+            </Text>
           </>
         ) : null}
 

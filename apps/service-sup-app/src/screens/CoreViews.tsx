@@ -83,6 +83,7 @@ export const DashboardView: React.FC<{
   onOpenDelay: (bookingId: string) => void;
   onEscalate: (draft: EscalationDraft) => void;
   onOpenDailyReport: () => void;
+  pendingDelayResponsesCount?: number;
 }> = ({
   theme,
   compact,
@@ -101,6 +102,7 @@ export const DashboardView: React.FC<{
   onOpenDelay,
   onEscalate,
   onOpenDailyReport,
+  pendingDelayResponsesCount = 0,
 }) => {
   const [queueTab, setQueueTab] = useState<'overdue' | 'active'>('overdue');
 
@@ -356,6 +358,61 @@ export const DashboardView: React.FC<{
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* Delay Responses Triage Shortcut */}
+      <TouchableOpacity
+        onPress={() => onNavigate('delayResponses')}
+        activeOpacity={0.85}
+        style={[
+          styles.panel,
+          {
+            backgroundColor: theme.isDark ? 'rgba(217,119,6,0.12)' : '#FFFBEB',
+            borderColor: theme.isDark ? 'rgba(245,158,11,0.35)' : '#FDE68A',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingVertical: 12,
+          },
+        ]}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              backgroundColor: theme.isDark ? 'rgba(245,158,11,0.22)' : '#FEF3C7',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Clock size={17} color="#D97706" strokeWidth={1.75} />
+          </View>
+          <View style={styles.flex1}>
+            <Text style={[styles.itemTitle, { color: theme.text }]}>Delay Responses</Text>
+            <Text style={[styles.panelSub, { color: theme.textMuted }]}>
+              Review franchise delay replies &amp; revised ETAs
+            </Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {pendingDelayResponsesCount > 0 ? (
+            <View
+              style={{
+                backgroundColor: '#D97706',
+                borderRadius: 999,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' }}>
+                {pendingDelayResponsesCount}
+              </Text>
+            </View>
+          ) : null}
+          <ChevronRight size={16} color="#D97706" strokeWidth={2} />
+        </View>
+      </TouchableOpacity>
 
       {/* Priority Incomplete Services & Triage Queue */}
       <View

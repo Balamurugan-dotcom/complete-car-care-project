@@ -3147,10 +3147,90 @@ offlineHandler.patch('/technician/availability', authorizeRoles('technician'), (
   return ok(res, `Availability updated to ${isOnDuty ? 'Online' : 'Offline'}`, { user: userPayload, isOnDuty });
 });
 
+offlineHandler.get('/bookings/open-queries', authorizeRoles('service_sup', 'admin'), (req, res) => {
+  const items = state.bookings
+    .filter((b) => b?.customerQuery?.hasOpenQuery || b?.customerQuery?.queryText || b?.customerQuery?.message)
+    .map((b, idx) => ({
+      _id: b._id,
+      type: 'service',
+      bookingCode: b.bookingCode || `BK-${101 + idx}`,
+      serviceName: b.serviceName || '',
+      customerId: b.customerId || null,
+      customerName: b.customerId?.name || 'Customer',
+      customerPhone: b.customerId?.phone || '',
+      customerUserCode: b.customerId?.userCode || 'CUS-001',
+      franchiseId: b.franchiseId || null,
+      garageName: b.franchiseId?.garageName || 'CCCP Hub',
+      customerQuery: {
+        ...b.customerQuery,
+        queryCode: b.customerQuery?.queryCode || `QRY-${101 + idx}`,
+        status: b.customerQuery?.status || (b.customerQuery?.hasOpenQuery ? 'new' : 'resolved'),
+        message: b.customerQuery?.message || b.customerQuery?.queryText || '',
+        messages: Array.isArray(b.customerQuery?.messages) && b.customerQuery.messages.length > 0
+          ? b.customerQuery.messages
+          : [
+              {
+                sender: 'customer',
+                senderName: b.customerId?.name || 'Customer',
+                senderUserCode: b.customerId?.userCode || 'CUS-001',
+                text: b.customerQuery?.message || b.customerQuery?.queryText || '',
+                sentAt: b.customerQuery?.raisedAt || b.updatedAt || b.createdAt,
+              },
+              ...(b.customerQuery?.supervisorReply
+                ? [{
+                    sender: 'supervisor',
+                    senderName: 'Service Supervisor',
+                    senderUserCode: 'SSP-001',
+                    text: b.customerQuery.supervisorReply,
+                    sentAt: b.customerQuery?.repliedAt || b.updatedAt,
+                  }]
+                : []),
+            ],
+      },
+      updatedAt: b.updatedAt || b.createdAt,
+    }));
+  return ok(res, 'Customer queries fetched', items);
+});
+
 offlineHandler.patch('/bookings/:id/delay-update', authorizeRoles('service_sup', 'admin', 'franchise_owner'), (req, res) => {
-  const b = state.bookings.find((x) => x._id === req.params.id);
+  const b = state.bookings.find((x) => x._id === req.params.id || x.bookingCode === req.params.id);
   if (!b) return fail(res, 'Booking not found', 404);
-  Object.assign(b, req.body, { slaStatus: 'delayed', updatedAt: new Date().toISOString() });
+  const { supervisorReply, resolveQuery, status, delayReasonCode, delayRemarks, revisedEta } = req.body || {};
+  if (delayReasonCode !== undefined) b.delayReasonCode = delayReasonCode;
+  if (delayRemarks !== undefined) b.delayRemarks = delayRemarks;
+  if (revisedEta) b.revisedEta = revisedEta;
+  const prev = b.customerQuery || {};
+  const msgs = Array.isArray(prev.messages) ? [...prev.messages] : [];
+  if (msgs.length === 0 && (prev.message || prev.queryText)) {
+    msgs.push({
+      sender: 'customer',
+      senderName: b.customerId?.name || 'Customer',
+      senderUserCode: b.customerId?.userCode || 'CUS-001',
+      text: prev.message || prev.queryText,
+      sentAt: prev.raisedAt || b.createdAt,
+    });
+  }
+  if (supervisorReply) {
+    msgs.push({
+      sender: req.user?.role === 'admin' ? 'admin' : 'supervisor',
+      senderName: req.user?.name || 'Service Supervisor',
+      senderUserCode: req.user?.userCode || 'SSP-001',
+      text: supervisorReply,
+      sentAt: new Date().toISOString(),
+    });
+  }
+  const nextStatus = resolveQuery ? 'resolved' : (['new', 'pending', 'resolved'].includes(status) ? status : (supervisorReply ? 'pending' : (prev.status || 'new')));
+  b.customerQuery = {
+    ...prev,
+    queryCode: prev.queryCode || 'QRY-101',
+    status: nextStatus,
+    hasOpenQuery: nextStatus !== 'resolved',
+    supervisorReply: supervisorReply || prev.supervisorReply || '',
+    repliedAt: supervisorReply ? new Date().toISOString() : prev.repliedAt,
+    resolvedAt: nextStatus === 'resolved' ? new Date().toISOString() : prev.resolvedAt,
+    messages: msgs,
+  };
+  b.updatedAt = new Date().toISOString();
   emitRealtimeEvent({
     event: 'booking:updated',
     data: b,

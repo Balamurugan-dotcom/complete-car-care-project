@@ -192,7 +192,8 @@ function normalizeNotification(n) {
 
 function mapUserToTechnician(user, franchise = null) {
   return {
-    id: user.employeeCode || user.techCode || user._id || '',
+    id: user.userCode || user.employeeCode || user.techCode || user._id || '',
+    userCode: user.userCode || '',
     backendId: user._id || '',
     name: user.name || '',
     mobile: user.phone || '',

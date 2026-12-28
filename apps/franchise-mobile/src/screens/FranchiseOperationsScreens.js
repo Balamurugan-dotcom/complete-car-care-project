@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, TextInput, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, TextInput, Alert, RefreshControl } from 'react-native';
 import { Search, Users, Wallet, CheckCircle2, Phone } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
 
@@ -116,14 +116,33 @@ export function FranchiseBookingsScreen({ bookings = [], onAcceptBooking, onReje
   );
 }
 
-export function FranchiseTechniciansScreen({ technicians = [], onToggleTech }) {
+export function FranchiseTechniciansScreen({ technicians = [], onToggleTech, onRefresh }) {
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    if (!onRefresh) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Technicians ({technicians.length})</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={COLORS.primary} />
+          ) : undefined
+        }
+      >
         {technicians.length === 0 ? (
           <View style={styles.card}>
             <Text style={styles.cardSub}>No technicians assigned to this franchise center yet.</Text>
@@ -136,8 +155,10 @@ export function FranchiseTechniciansScreen({ technicians = [], onToggleTech }) {
                   <Users size={20} color={COLORS.primary} strokeWidth={1.9} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{t.name}</Text>
-                  <Text style={styles.cardSub}>{t.skills} • Rating {t.rating}</Text>
+                  <Text style={styles.cardTitle}>{t.name || 'Technician'}</Text>
+                  <Text style={styles.cardSub}>
+                    {t.code ? `${t.code} • ` : ''}{t.skills} • Rating {t.rating}
+                  </Text>
                 </View>
                 <TouchableOpacity
                   style={[styles.statusPill, { backgroundColor: t.available ? '#ECFDF5' : '#FEF2F2' }]}

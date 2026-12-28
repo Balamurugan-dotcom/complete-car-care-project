@@ -137,6 +137,7 @@ export function signToken(user, kycStatus = 'verified', demoUser = null) {
   return jwt.sign(
     {
       userId: user._id,
+      userCode: user.userCode || '',
       role: user.role,
       franchiseId: user.franchiseId,
       kycStatus,

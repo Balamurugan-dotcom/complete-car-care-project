@@ -7,6 +7,7 @@ import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { notify } from '../services/notificationService.js';
 import { sanitizeCompletionLocation, sanitizeCompletionPhotos } from '../utils/completionUpload.js';
+import { nextEmergencyCode } from '../utils/idGenerator.js';
 
 const router = express.Router();
 
@@ -86,9 +87,9 @@ router.post('/emergency-bookings', async (req, res) => {
       }
     }
 
-    const count = await EmergencyBooking.countDocuments();
+    const sosCode = await nextEmergencyCode();
     const created = await EmergencyBooking.create({
-      ticketCode: `SOS-${2026}-${String(101 + count).padStart(3, '0')}`,
+      ticketCode: sosCode,
       customerId: req.user?._id || body.customerId || null,
       customerName,
       customerPhone,

@@ -17,6 +17,7 @@ import {
 } from '../utils/policyPdf.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { notify } from '../services/notificationService.js';
+import { nextInsuranceLeadCode, nextTxnCode } from '../utils/idGenerator.js';
 
 const router = express.Router();
 
@@ -25,9 +26,8 @@ router.post('/public/insurance-quote', async (req, res) => {
   try {
     const { customerName, customerPhone, vehicleRegNo, inquiryType } = req.body;
     if (!customerPhone || !vehicleRegNo) return fail(res, 'Mobile and Vehicle Reg No. are required');
-    const count = await InsuranceLead.countDocuments();
     const lead = await InsuranceLead.create({
-      leadCode: `INS-${515 + count}`,
+      leadCode: await nextInsuranceLeadCode(),
       customerName: customerName || 'Website Visitor',
       customerPhone,
       vehicleRegNo,
@@ -343,9 +343,8 @@ router.post('/insurance/leads', async (req, res) => {
       [carMake, carModel, carVariant].filter(Boolean).join(' ').trim() ||
       String(body.vehicleMakeModel || body.vehicleModel || '').trim().slice(0, 140);
 
-    const count = await InsuranceLead.countDocuments();
     const lead = await InsuranceLead.create({
-      leadCode: `INS-${520 + count}-${String(Date.now()).slice(-3)}`,
+      leadCode: await nextInsuranceLeadCode(),
       recordCategory,
       referredBy: req.user._id,
       referrerRole: req.user.role,
@@ -715,7 +714,7 @@ router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, 
     const paymentMethod = ALLOWED_PAYMENT_METHODS.has(rawMethod) ? rawMethod : 'UPI';
     const txnId = req.body?.razorpay_payment_id
       ? String(req.body.razorpay_payment_id).trim().slice(0, 80)
-      : `PAY-INS-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      : await nextTxnCode();
 
     lead.paymentStatus = 'paid';
     lead.paidAmount = payableAmount;

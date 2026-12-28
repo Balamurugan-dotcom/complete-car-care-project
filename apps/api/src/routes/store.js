@@ -5,6 +5,7 @@ import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { notify } from '../services/notificationService.js';
+import { nextOrderCode } from '../utils/idGenerator.js';
 
 const router = express.Router();
 router.use(verifyJWT);
@@ -147,7 +148,6 @@ router.post('/store/orders', authorizeRoles('franchise_owner', 'admin', 'service
     const deliveryCharge = subtotal > 0 && subtotal < 15000 ? 450 : 0;
     const totalAmount = subtotal + gstAmount + deliveryCharge;
 
-    const count = await StoreOrder.countDocuments();
     let fId = req.user.role === 'franchise_owner'
       ? req.user.franchiseId
       : (req.user.franchiseId || req.body.franchiseId);
@@ -158,8 +158,9 @@ router.post('/store/orders', authorizeRoles('franchise_owner', 'admin', 'service
     }
     if (!fId) return fail(res, 'Franchise ID is required for procurement orders', 403);
 
+    const orderCode = await nextOrderCode();
     const order = await StoreOrder.create({
-      orderCode: `ORD-2026-${102 + count}`,
+      orderCode,
       franchiseId: fId,
       orderedBy: req.user._id,
       items: verifiedItems,

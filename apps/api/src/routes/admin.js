@@ -17,6 +17,8 @@ import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { sendFranchiseDecisionEmail } from '../utils/emailService.js';
 import { notify } from '../services/notificationService.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
+import { nextUserCode, nextCode } from '../utils/idGenerator.js';
 
 const router = express.Router();
 router.use(verifyJWT);
@@ -144,7 +146,7 @@ router.post('/franchises/:id/delay-warning', authorizeRoles('service_sup', 'admi
     const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name email phone');
     if (!franchise) return fail(res, 'Franchise not found', 404);
 
-    const reportCode = `DLY-${Math.floor(10000 + Math.random() * 89999)}`;
+    const reportCode = await nextCode('delay_report', 'DLY', { start: 101, pad: 3 });
     const report = await SupervisorReport.create({
       reportCode,
       submittedBy: req.user._id,
@@ -155,6 +157,7 @@ router.post('/franchises/:id/delay-warning', authorizeRoles('service_sup', 'admi
       issueCategory: 'Delay Warning',
       description: cleanMsg,
       status: 'open',
+      reviewStatus: 'awaiting_reply',
     });
 
     if (franchise.ownerId?._id) {
@@ -168,13 +171,20 @@ router.post('/franchises/:id/delay-warning', authorizeRoles('service_sup', 'admi
         priority: 'urgent',
         isCritical: true,
         eventKey: 'franchise.delay_warning',
-        actionPath: '/franchise/bookings',
+        actionPath: '/franchise/notifications',
         entityType: 'franchise',
         entityId: String(franchise._id),
         sender: { id: req.user._id, name: req.user.name || 'Service Supervisor', role: req.user.role },
         metadata: { reportId: String(report._id), reportCode },
       }).catch(() => {});
     }
+
+    emitRealtimeEvent({
+      event: 'report:updated',
+      data: { report },
+      franchiseIds: [franchise._id],
+      roles: ['admin', 'service_sup'],
+    });
 
     return ok(res, 'Delay warning sent to Franchise Owner', { report }, 201);
   } catch (err) {
@@ -187,37 +197,224 @@ router.post('/franchises/:id/delay-reply', authorizeRoles('franchise_owner', 'ad
   try {
     const { reportId } = req.body || {};
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 400) : '';
-    const eta = typeof req.body?.eta === 'string' ? req.body.eta.trim().slice(0, 120) : '';
-    if (!reason || !eta) return fail(res, 'Both reason and expected completion time (ETA) are required.', 400);
+    const etaRaw = typeof req.body?.eta === 'string'
+      ? req.body.eta
+      : typeof req.body?.estimatedCompletion === 'string'
+      ? req.body.estimatedCompletion
+      : '';
+    const eta = etaRaw.trim().slice(0, 120);
+    const bookingCodeRaw = typeof req.body?.bookingCode === 'string'
+      ? req.body.bookingCode
+      : typeof req.body?.bookingId === 'string'
+      ? req.body.bookingId
+      : '';
+    const bookingCode = bookingCodeRaw.trim().slice(0, 60);
+
+    if (!reason || !eta) {
+      return fail(res, 'Both reason and expected completion time (ETA) are required.', 400);
+    }
 
     const franchise = await Franchise.findById(req.params.id);
     if (!franchise) return fail(res, 'Franchise not found', 404);
 
-    if (reportId) {
-      await SupervisorReport.findByIdAndUpdate(reportId, {
-        adminDirective: `Reason: ${reason} | ETA: ${eta}`,
-        status: 'resolved',
-        resolvedAt: new Date(),
+    if (req.user.role === 'franchise_owner') {
+      const ownerFranchiseId = await resolveOwnerFranchiseId(req);
+      if (!ownerFranchiseId || String(ownerFranchiseId) !== String(franchise._id)) {
+        return fail(res, 'Forbidden: You can only reply for your own franchise.', 403);
+      }
+    }
+
+    let report = null;
+    if (reportId && mongoose.Types.ObjectId.isValid(reportId)) {
+      report = await SupervisorReport.findOneAndUpdate(
+        { _id: reportId, targetType: 'franchise', targetId: franchise._id },
+        {
+          adminDirective: `Reason: ${reason} | ETA: ${eta}${bookingCode ? ` | Booking: ${bookingCode}` : ''}`,
+          bookingCode,
+          delayReason: reason,
+          delayEta: eta,
+          repliedBy: req.user._id,
+          repliedByName: req.user.name || franchise.garageName,
+          repliedByCode: req.user.userCode || '',
+          franchiseReplyAt: new Date(),
+          reviewStatus: 'pending_review',
+          status: 'open',
+        },
+        { new: true }
+      );
+    }
+
+    if (!report) {
+      const reportCode = await nextCode('delay_report', 'DLY', { start: 101, pad: 3 });
+      report = await SupervisorReport.create({
+        reportCode,
+        submittedBy: req.user._id,
+        supervisorRole: req.user.role || 'franchise_owner',
+        targetType: 'franchise',
+        targetId: franchise._id,
+        targetLabel: `${franchise.garageName} (${franchise.franchiseCode || franchise.pincode || ''})`,
+        issueCategory: 'Delay Response',
+        description: `Delay response submitted by ${franchise.garageName}${bookingCode ? ` for ${bookingCode}` : ''}.`,
+        adminDirective: `Reason: ${reason} | ETA: ${eta}${bookingCode ? ` | Booking: ${bookingCode}` : ''}`,
+        bookingCode,
+        delayReason: reason,
+        delayEta: eta,
+        repliedBy: req.user._id,
+        repliedByName: req.user.name || franchise.garageName,
+        repliedByCode: req.user.userCode || '',
+        franchiseReplyAt: new Date(),
+        reviewStatus: 'pending_review',
+        status: 'open',
       });
     }
 
     await notify({
       roles: ['service_sup', 'admin'],
       franchiseId: franchise._id,
-      title: `Delay Reply from ${franchise.garageName}`,
-      body: `Reason: ${reason} • Expected completion: ${eta}`,
+      title: `Delay Reply from ${franchise.garageName} (${report.reportCode})`,
+      body: `${bookingCode ? `[${bookingCode}] ` : ''}Reason: ${reason} • Expected completion: ${eta}`,
       category: 'service',
       subCategory: 'delay_reply',
       priority: 'high',
       eventKey: 'franchise.delay_reply',
-      actionPath: '/service-sup/franchises',
+      actionPath: '/service-sup/delay-responses',
       entityType: 'franchise',
       entityId: String(franchise._id),
       sender: { id: req.user._id, name: req.user.name || franchise.garageName, role: req.user.role },
-      metadata: { reportId: reportId || '', reason, eta },
+      metadata: { reportId: String(report._id), reportCode: report.reportCode, reason, eta, bookingCode },
     }).catch(() => {});
 
-    return ok(res, 'Delay explanation & ETA sent to Supervisor and Admin', { reason, eta });
+    emitRealtimeEvent({
+      event: 'report:updated',
+      data: { report },
+      franchiseIds: [franchise._id],
+      roles: ['admin', 'service_sup'],
+    });
+
+    return ok(res, 'Delay explanation & ETA sent to Supervisor and Admin', {
+      report,
+      reportCode: report.reportCode,
+      reason,
+      eta,
+      bookingCode,
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// GET /api/v1/admin/delay-responses — List franchise delay warnings & responses for Supervisor / Admin review
+router.get('/delay-responses', authorizeRoles('service_sup', 'admin'), async (req, res) => {
+  try {
+    const reports = await SupervisorReport.find({
+      $or: [
+        { issueCategory: { $in: ['Delay Warning', 'Delay Response'] } },
+        { delayReason: { $exists: true, $ne: '' } },
+      ],
+    })
+      .populate('submittedBy', 'name userCode role')
+      .populate('repliedBy', 'name userCode role')
+      .populate('reviewedBy', 'name userCode role')
+      .sort({ franchiseReplyAt: -1, createdAt: -1 })
+      .lean();
+
+    const normalized = reports.map((r) => {
+      let reviewStatus = r.reviewStatus;
+      if (!reviewStatus) {
+        if (r.status === 'resolved') reviewStatus = 'approved';
+        else if (r.delayReason) reviewStatus = 'pending_review';
+        else reviewStatus = 'awaiting_reply';
+      }
+      return {
+        ...r,
+        reviewStatus,
+      };
+    });
+
+    return ok(res, 'Delay responses fetched', normalized);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// PATCH /api/v1/admin/delay-responses/:id/review — Service Supervisor / Admin reviews a franchise delay response
+router.patch('/delay-responses/:id/review', authorizeRoles('service_sup', 'admin'), async (req, res) => {
+  try {
+    const decision = String(req.body?.decision || '').trim().toLowerCase();
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 400) : '';
+    if (!['approved', 'escalated'].includes(decision)) {
+      return fail(res, 'Decision must be approved or escalated.', 400);
+    }
+
+    const report = await SupervisorReport.findById(req.params.id);
+    if (!report) return fail(res, 'Delay response record not found', 404);
+
+    report.reviewStatus = decision;
+    report.supervisorReviewNote = note;
+    report.reviewedBy = req.user._id;
+    report.reviewedByName = req.user.name || (req.user.role === 'admin' ? 'Main Admin' : 'Service Supervisor');
+    report.reviewedAt = new Date();
+    if (decision === 'approved') {
+      report.status = 'resolved';
+      report.resolvedAt = new Date();
+    } else {
+      report.status = 'open';
+    }
+    await report.save();
+
+    const franchise = report.targetType === 'franchise'
+      ? await Franchise.findById(report.targetId).select('ownerId garageName').lean().catch(() => null)
+      : null;
+
+    if (franchise?.ownerId) {
+      notify({
+        userId: franchise.ownerId,
+        franchiseId: franchise._id,
+        title: `Delay Response ${decision === 'approved' ? 'Reviewed & Approved' : 'Escalated to Admin'} (${report.reportCode})`,
+        body: note
+          ? `${report.reviewedByName}: ${note}`
+          : decision === 'approved'
+          ? 'Your delay explanation and revised ETA have been accepted.'
+          : 'Your delay response has been escalated to Main Admin for follow-up.',
+        category: 'alert',
+        subCategory: 'delay_review',
+        priority: decision === 'escalated' ? 'urgent' : 'high',
+        eventKey: 'franchise.delay_reviewed',
+        actionPath: '/franchise/notifications',
+        entityType: 'franchise',
+        entityId: String(franchise._id),
+      }).catch(() => {});
+    }
+
+    if (decision === 'escalated') {
+      notify({
+        roles: ['admin'],
+        franchiseId: franchise?._id || null,
+        title: `Escalated Delay Response (${report.reportCode})`,
+        body: `${franchise?.garageName || report.targetLabel}: ${report.delayReason || report.description}${note ? ` — Note: ${note}` : ''}`,
+        category: 'alert',
+        subCategory: 'delay_escalation',
+        priority: 'urgent',
+        isCritical: true,
+        eventKey: 'franchise.delay_escalated',
+        actionPath: '/admin/franchises',
+        entityType: 'franchise',
+        entityId: String(report.targetId),
+      }).catch(() => {});
+    }
+
+    emitRealtimeEvent({
+      event: 'report:updated',
+      data: { report },
+      franchiseIds: franchise?._id ? [franchise._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+
+    return ok(
+      res,
+      decision === 'approved' ? 'Delay response approved & resolved.' : 'Delay response escalated to Main Admin.',
+      { report }
+    );
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -489,12 +686,26 @@ router.put('/catalog/:id', authorizeRoles('admin'), async (req, res) => {
   }
 });
 
+async function resolveOwnerFranchiseId(req) {
+  const direct = req.user.franchiseId?._id || req.user.franchiseId;
+  if (direct) return direct;
+  if (req.user.role === 'franchise_owner') {
+    const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id').lean();
+    return owned?._id || null;
+  }
+  return null;
+}
+
 // Staff & Technicians (Admin or Franchise Owner)
 router.get('/staff', authorizeRoles('admin', 'franchise_owner', 'service_sup'), async (req, res) => {
   try {
-    const filter = req.user.role === 'franchise_owner'
-      ? (req.user.franchiseId ? { franchiseId: req.user.franchiseId, role: 'technician' } : { _id: null })
-      : { role: { $in: ['service_sup', 'insurance_sup', 'technician'] } };
+    let filter;
+    if (req.user.role === 'franchise_owner') {
+      const fId = await resolveOwnerFranchiseId(req);
+      filter = fId ? { franchiseId: fId, role: 'technician' } : { _id: null };
+    } else {
+      filter = { role: { $in: ['service_sup', 'insurance_sup', 'technician'] } };
+    }
     const staff = await User.find(filter).select('-passwordHash').populate('franchiseId', 'garageName franchiseCode').sort({ createdAt: -1 });
     return ok(res, 'Staff fetched', staff);
   } catch (err) {
@@ -533,10 +744,13 @@ router.post('/staff', authorizeRoles('admin', 'franchise_owner'), async (req, re
 
     const targetFranchiseId =
       req.user.role === 'franchise_owner'
-        ? req.user.franchiseId
+        ? await resolveOwnerFranchiseId(req)
         : targetRole === 'technician' && typeof body.franchiseId === 'string' && body.franchiseId.trim()
         ? body.franchiseId.trim()
         : null;
+    if (req.user.role === 'franchise_owner' && !targetFranchiseId) {
+      return fail(res, 'No franchise linked to this account', 403);
+    }
 
     const exists = await User.findOne({ $or: [{ phone }, { email }] });
     if (exists) return fail(res, 'A user with this phone number or email already exists', 409);
@@ -557,12 +771,13 @@ router.post('/staff', authorizeRoles('admin', 'franchise_owner'), async (req, re
     const expNum = Number(body.experienceYears);
     const experienceYears = Number.isFinite(expNum) && expNum >= 0 && expNum <= 50 ? expNum : 0;
 
-    const rolePrefix = targetRole === 'technician' ? 'TECH' : targetRole === 'insurance_sup' ? 'INS' : 'SUP';
-    const employeeCode = cleanStr(body.employeeCode, 30) || `FIC-${rolePrefix}-${Math.floor(100 + Math.random() * 900)}`;
+    const generatedUserCode = await nextUserCode(targetRole);
+    const employeeCode = cleanStr(body.employeeCode, 30) || generatedUserCode;
 
     const emergencyObj = body.emergencyContact && typeof body.emergencyContact === 'object' ? body.emergencyContact : {};
 
     const created = await User.create({
+      userCode: generatedUserCode,
       name,
       phone,
       email,
@@ -630,7 +845,8 @@ router.patch('/staff/:id', authorizeRoles('admin', 'franchise_owner'), async (re
       if (target.role !== 'technician') {
         return fail(res, 'Forbidden: Franchise owners can only edit technician accounts', 403);
       }
-      if (!req.user.franchiseId || String(target.franchiseId) !== String(req.user.franchiseId)) {
+      const ownerFranchiseId = await resolveOwnerFranchiseId(req);
+      if (!ownerFranchiseId || String(target.franchiseId) !== String(ownerFranchiseId)) {
         return fail(res, 'Forbidden: This technician belongs to another franchise', 403);
       }
     }
@@ -768,7 +984,9 @@ router.delete('/technicians/:id', authorizeRoles('admin', 'franchise_owner'), as
   try {
     const filter = { _id: req.params.id, role: 'technician' };
     if (req.user.role === 'franchise_owner') {
-      filter.franchiseId = req.user.franchiseId;
+      const ownerFranchiseId = await resolveOwnerFranchiseId(req);
+      if (!ownerFranchiseId) return fail(res, 'No franchise linked to this account', 403);
+      filter.franchiseId = ownerFranchiseId;
     }
     const deleted = await User.findOneAndDelete(filter);
     if (!deleted) return fail(res, 'Technician not found', 404);

@@ -7,6 +7,7 @@ import { Franchise } from '../models/Franchise.js';
 import { User } from '../models/User.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { notify } from '../services/notificationService.js';
+import { nextMembershipBookingCode, nextRedemptionCode } from '../utils/idGenerator.js';
 
 const router = express.Router();
 
@@ -406,8 +407,10 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
       return fail(res, `Insufficient ${creditCategory} credits`, 400);
     }
 
+    const memBookingCode = await nextMembershipBookingCode();
     const booking = await MembershipBooking.create({
-      bookingId: `MBK-${Date.now().toString(36).toUpperCase()}`,
+      bookingId: memBookingCode,
+      customerUserCode: req.user.userCode || '',
       membershipId: mem._id,
       customerId: mem.customerId,
       vehicleId: mem.vehicleId,
@@ -672,7 +675,7 @@ router.post('/membership-bookings/:id/approve', verifyJWT, authorizeRoles('servi
     await mem.save();
 
     await MembershipRedemption.create({
-      redemptionId: `RED-${Date.now().toString(36).toUpperCase()}`,
+      redemptionId: await nextRedemptionCode(),
       membershipId: mem._id,
       bookingId: booking._id,
       customerId: booking.customerId,
@@ -886,7 +889,7 @@ router.post('/membership-bookings/:id/complete-service', verifyJWT, authorizeRol
     await booking.save();
 
     const redemption = await MembershipRedemption.create({
-      redemptionId: `RED-${Date.now().toString().slice(-6)}`,
+      redemptionId: await nextRedemptionCode(),
       membershipId: updatedMem._id,
       bookingId: booking._id,
       customerId: booking.customerId,

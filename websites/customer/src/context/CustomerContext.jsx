@@ -555,9 +555,12 @@ export function CustomerProvider({ children }) {
       return {
         ...base,
         id: user._id || base.id,
+        userCode: user.userCode || base.userCode || '',
+        role: user.role || base.role || 'customer',
         name: displayName,
         email: user.email || fallback.email || base.email,
         mobile: user.phone || fallback.mobile || base.mobile,
+        phone: user.phone || fallback.mobile || base.phone || base.mobile,
         city: user.city || fallback.city || base.city || 'Bengaluru',
         pincode: user.pincode || fallback.pincode || base.pincode || '560038',
         referralCode: user.referralCode || base.referralCode || '',

@@ -8,6 +8,7 @@ import cors from 'cors';
 import morgan from 'morgan';
 import { connectDB } from './config/db.js';
 import { seedDatabaseIfEmpty } from './seed.js';
+import { backfillMissingCodes } from './utils/idGenerator.js';
 import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import bookingsRoutes from './routes/bookings.js';
@@ -279,7 +280,7 @@ function start() {
       .then((connected) => {
         if (connected) {
           startNotificationScheduler();
-          return seedDatabaseIfEmpty();
+          return seedDatabaseIfEmpty().then(() => backfillMissingCodes());
         }
       })
       .catch((err) => {

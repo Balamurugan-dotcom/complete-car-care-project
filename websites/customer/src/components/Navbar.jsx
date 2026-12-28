@@ -41,14 +41,19 @@ export default function Navbar() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [queryOpen, setQueryOpen] = useState(false);
   const [queryTab, setQueryTab] = useState('queries');
+  const [activeQueryId, setActiveQueryId] = useState(null);
   const [chatText, setChatText] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [chatMsg, setChatMsg] = useState('');
   const [hasActiveMembership, setHasActiveMembership] = useState(false);
 
+  const isQueryResolved = (b) =>
+    b?.customerQuery?.status === 'resolved' || !b?.customerQuery?.hasOpenQuery;
+
   const raisedQueries = (Array.isArray(bookings) ? bookings : []).filter(
-    (b) => b?.customerQuery?.hasOpenQuery || b?.customerQuery?.message
+    (b) => b?.customerQuery?.hasOpenQuery || b?.customerQuery?.message || b?.customerQuery?.queryText
   );
+  const openRaisedQueries = raisedQueries.filter((b) => !isQueryResolved(b));
 
   useEffect(() => {
     const checkMembership = () => {
@@ -610,6 +615,11 @@ export default function Navbar() {
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-5 h-5 text-[#E5091B]" strokeWidth={1.75} />
                 <h3 className="font-bold text-base text-[#171717]">Support Queries &amp; Live Chat</h3>
+                {customer?.userCode && (
+                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[10px] font-bold">
+                    {customer.userCode}
+                  </span>
+                )}
               </div>
               <button type="button" onClick={() => setQueryOpen(false)} className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1">
                 ✕
@@ -638,117 +648,235 @@ export default function Navbar() {
                     No queries raised yet. You can raise a query from any booking's <strong>View Details</strong> or use the <strong>Live Chat</strong> tab.
                   </p>
                 ) : (
-                  raisedQueries.map((b) => (
+                  raisedQueries.map((b) => {
+                    const qKey = String(b._id || b.id);
+                    const isHex = (v) => /^[a-f0-9]{24}$/i.test(String(v || ''));
+                    const qCode = b.customerQuery?.queryCode || '';
+                    const bCode = b.bookingCode && !isHex(b.bookingCode) ? b.bookingCode : '';
+                    const resolved = isQueryResolved(b);
+                    const statusLabel = resolved ? 'Resolved' : b.customerQuery?.status === 'pending' ? 'Pending' : 'Open';
+                    return (
                     <div
-                      key={b._id || b.id}
-                      onClick={() => setQueryTab('chat')}
-                      className="rounded-xl border border-slate-200 p-3.5 space-y-1.5 bg-slate-50/50 hover:border-[#E5091B]/50 cursor-pointer transition"
+                      key={qKey}
+                      onClick={() => {
+                        setActiveQueryId(qKey);
+                        setChatMsg('');
+                        setChatText('');
+                        if (!resolved) {
+                          setQueryTab('chat');
+                        }
+                      }}
+                      className={`rounded-xl border p-3.5 space-y-1.5 transition ${
+                        resolved
+                          ? 'border-slate-200 bg-slate-50/70'
+                          : 'border-slate-200 bg-slate-50/50 hover:border-[#E5091B]/50 cursor-pointer'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#171717]">{b.bookingCode || b.id} • {b.customerQuery?.category || 'Support Query'}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${b.customerQuery?.hasOpenQuery ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
-                          {b.customerQuery?.hasOpenQuery ? 'Open' : 'Resolved'}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {qCode && (
+                            <span className="px-1.5 py-0.5 rounded bg-red-50 text-[#E5091B] font-mono text-[10px] font-bold">
+                              {qCode}
+                            </span>
+                          )}
+                          {bCode && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-800 font-mono text-[10px] font-bold">
+                              {bCode}
+                            </span>
+                          )}
+                          <span className="text-xs font-bold text-[#171717]">{b.customerQuery?.category || 'Support Query'}</span>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${statusLabel === 'Resolved' ? 'bg-emerald-100 text-emerald-700' : statusLabel === 'Pending' ? 'bg-indigo-100 text-indigo-700' : 'bg-amber-100 text-amber-800'}`}>
+                          {statusLabel}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-700">{b.customerQuery?.message}</p>
+                      <p className="text-xs text-slate-700">{b.customerQuery?.message || b.customerQuery?.queryText}</p>
                       {b.customerQuery?.supervisorReply && (
                         <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
                           <strong>Service Supervisor:</strong> {b.customerQuery.supervisorReply}
                         </div>
                       )}
-                      <p className="text-[10px] font-semibold text-[#E5091B] pt-1">Click to open Live Chat →</p>
+                      {resolved ? (
+                        <p className="text-[10px] font-semibold text-emerald-700 pt-1">
+                          Resolved — Chat closed
+                        </p>
+                      ) : (
+                        <p className="text-[10px] font-semibold text-[#E5091B] pt-1">Click to open Live Chat →</p>
+                      )}
                     </div>
-                  ))
+                    );
+                  })
                 )
-              ) : (
-                <div className="space-y-3">
-                  {/* WhatsApp-style conversation bubbles */}
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 flex-1 min-h-[340px] overflow-y-auto">
-                    {raisedQueries.length === 0 ? (
-                      <p className="text-xs text-slate-400 text-center py-4">Start a conversation with the CCCP Service Supervisor below.</p>
-                    ) : (
-                      raisedQueries.map((q) => {
-                        const msgs = Array.isArray(q.customerQuery?.messages) && q.customerQuery.messages.length > 0
-                          ? q.customerQuery.messages
-                          : [
-                              { sender: 'customer', text: q.customerQuery?.message, sentAt: q.customerQuery?.raisedAt },
-                              ...(q.customerQuery?.supervisorReply
-                                ? [{ sender: 'supervisor', text: q.customerQuery.supervisorReply, sentAt: q.customerQuery?.repliedAt }]
-                                : []),
-                            ];
+              ) : (() => {
+                const selectedQuery =
+                  openRaisedQueries.find((q) => String(q._id || q.id) === String(activeQueryId)) ||
+                  raisedQueries.find((q) => String(q._id || q.id) === String(activeQueryId)) ||
+                  openRaisedQueries[0] ||
+                  raisedQueries[0] ||
+                  null;
+                const selectedResolved = selectedQuery ? isQueryResolved(selectedQuery) : false;
+                const allResolved = raisedQueries.length > 0 && openRaisedQueries.length === 0;
+                const chatDisabled = selectedResolved || allResolved;
+                const visibleMsgs = selectedQuery
+                  ? (Array.isArray(selectedQuery.customerQuery?.messages) && selectedQuery.customerQuery.messages.length > 0
+                      ? selectedQuery.customerQuery.messages
+                      : [
+                          { sender: 'customer', senderUserCode: customer?.userCode || '', text: selectedQuery.customerQuery?.message || selectedQuery.customerQuery?.queryText, sentAt: selectedQuery.customerQuery?.raisedAt },
+                          ...(selectedQuery.customerQuery?.supervisorReply
+                            ? [{ sender: 'supervisor', text: selectedQuery.customerQuery.supervisorReply, sentAt: selectedQuery.customerQuery?.repliedAt }]
+                            : []),
+                        ])
+                  : [];
+                const activeCode = selectedQuery?.customerQuery?.queryCode || '';
+                return (
+                <div className="space-y-3 flex-1 flex flex-col">
+                  {raisedQueries.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                      {raisedQueries.map((q) => {
+                        const qKey = String(q._id || q.id);
+                        const isSel = selectedQuery && String(selectedQuery._id || selectedQuery.id) === qKey;
+                        const resolved = isQueryResolved(q);
                         return (
-                          <React.Fragment key={q._id || q.id}>
-                            {msgs.map((m, mi) => {
-                              const isSup = m.sender === 'supervisor';
-                              const timeLabel = m.sentAt
-                                ? new Date(m.sentAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-                                : '';
-                              return (
-                                <div key={`${q._id || q.id}-m-${mi}`} className={`flex ${isSup ? 'justify-start' : 'justify-end'}`}>
-                                  <div className={isSup
-                                    ? 'bg-white border border-slate-200 text-slate-900 rounded-2xl rounded-tl-sm px-3.5 py-2 max-w-[85%] text-xs shadow-sm'
-                                    : 'bg-[#E5091B] text-white rounded-2xl rounded-tr-sm px-3.5 py-2 max-w-[85%] text-xs shadow-sm'
-                                  }>
-                                    <p className={`font-bold text-[10px] mb-0.5 ${isSup ? 'text-[#0F294A]' : 'text-white/75'}`}>
-                                      {isSup ? 'Service Supervisor' : `You • ${q.customerQuery?.category || 'Live Chat'}`}
-                                    </p>
-                                    <p>{m.text}</p>
-                                    {timeLabel && (
-                                      <p className={`text-[9px] text-right mt-1 ${isSup ? 'text-slate-400' : 'text-white/70'}`}>
-                                        {timeLabel}
-                                      </p>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </React.Fragment>
+                          <button
+                            key={qKey}
+                            type="button"
+                            onClick={() => {
+                              setActiveQueryId(qKey);
+                              setChatMsg('');
+                              setChatText('');
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                              isSel
+                                ? 'bg-[#171717] text-white border-[#171717]'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="font-mono">{q.customerQuery?.queryCode || 'Query'}</span>
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                              resolved
+                                ? isSel ? 'bg-emerald-500/30 text-emerald-200' : 'bg-emerald-100 text-emerald-700'
+                                : isSel ? 'bg-amber-400/30 text-amber-200' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {resolved ? 'Resolved' : 'Open'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Conversation bubbles for selected query */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 flex-1 min-h-[300px] overflow-y-auto">
+                    {!selectedQuery ? (
+                      <p className="text-xs text-slate-400 text-center py-4">Start a conversation with the CCCP Service Supervisor below.</p>
+                    ) : visibleMsgs.length === 0 ? (
+                      <p className="text-xs text-slate-400 text-center py-4">No messages in this query yet.</p>
+                    ) : (
+                      visibleMsgs.map((m, mi) => {
+                        const isSup =
+                          m.sender === 'supervisor' ||
+                          m.sender === 'admin' ||
+                          m.senderRole === 'service_sup' ||
+                          m.senderRole === 'admin';
+                        const rawTs = m.sentAt || m.createdAt;
+                        const timeLabel = rawTs
+                          ? new Date(rawTs).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+                          : '';
+                        return (
+                          <div key={`${selectedQuery._id || selectedQuery.id}-m-${mi}`} className={`flex ${isSup ? 'justify-start' : 'justify-end'}`}>
+                            <div className={isSup
+                              ? 'bg-white border border-slate-200 text-slate-900 rounded-2xl rounded-tl-sm px-3.5 py-2 max-w-[85%] text-xs shadow-sm'
+                              : 'bg-[#E5091B] text-white rounded-2xl rounded-tr-sm px-3.5 py-2 max-w-[85%] text-xs shadow-sm'
+                            }>
+                              <p className={`font-bold text-[10px] mb-0.5 ${isSup ? 'text-[#0F294A]' : 'text-white/80'}`}>
+                                {isSup
+                                  ? `${m.sender === 'admin' || m.senderRole === 'admin' ? 'Admin' : 'Service Supervisor'}${m.senderUserCode ? ` • ${m.senderUserCode}` : ''}`
+                                  : `You${customer?.userCode ? ` • ${customer.userCode}` : ''}${activeCode ? ` • ${activeCode}` : ''}`}
+                              </p>
+                              <p>{m.text}</p>
+                              {timeLabel && (
+                                <p className={`text-[9px] text-right mt-1 ${isSup ? 'text-slate-400' : 'text-white/70'}`}>
+                                  {timeLabel}
+                                </p>
+                              )}
+                            </div>
+                          </div>
                         );
                       })
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={chatText}
-                      onChange={(e) => setChatText(e.target.value)}
-                      placeholder="Type your message to the Service Supervisor..."
-                      className="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#E5091B]"
-                    />
-                    <button
-                      type="button"
-                      disabled={chatSending || !chatText.trim() || !Array.isArray(bookings) || bookings.length === 0}
-                      onClick={async () => {
-                        const target = raisedQueries[0] || bookings[0];
-                        if (!target) return;
+
+                  {chatDisabled ? (
+                    <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold text-center">
+                      This query has been resolved by the Service Supervisor. Live chat is closed.
+                    </div>
+                  ) : (
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const cleanText = chatText.trim();
+                        if (chatSending || !cleanText) return;
                         setChatSending(true);
                         setChatMsg('');
                         try {
-                          const token = localStorage.getItem('cccp_customer_token') || localStorage.getItem('cccp_token') || localStorage.getItem('token') || '';
-                          const targetId = target._id || target.backendId || target.id;
-                          const res = await fetch(`/api/v1/bookings/${targetId}/customer-query`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-                            body: JSON.stringify({ category: 'Live Chat', message: chatText.trim() }),
-                          });
-                          const json = await res.json().catch(() => null);
-                          if (res.ok && json?.success) {
-                            setChatMsg(`Sent to Service Supervisor (${target.bookingCode || target.id}).`);
-                            setChatText('');
-                            if (typeof refreshData === 'function') refreshData();
+                          const token = localStorage.getItem('cccp_customer_token') || localStorage.getItem('fic_token') || localStorage.getItem('cccp_token') || localStorage.getItem('token') || '';
+                          const target = selectedQuery && !isQueryResolved(selectedQuery) ? selectedQuery : null;
+                          if (target) {
+                            const targetId = target._id || target.backendId || target.id;
+                            const res = await fetch(`/api/v1/bookings/${targetId}/customer-query`, {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                              body: JSON.stringify({ category: 'Live Chat', message: cleanText, replyOnly: true }),
+                            });
+                            const json = await res.json().catch(() => null);
+                            if (res.ok && json?.success) {
+                              setChatMsg(`Sent (${json?.data?.queryCode || target.bookingCode || 'Support'}).`);
+                              setChatText('');
+                              if (typeof refreshData === 'function') refreshData();
+                            } else {
+                              setChatMsg(json?.message || 'Unable to send message.');
+                            }
+                          } else {
+                            const res = await fetch('/api/v1/support-chat/message', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                              body: JSON.stringify({ text: cleanText }),
+                            });
+                            const json = await res.json().catch(() => null);
+                            if (res.ok && json?.success) {
+                              setChatMsg(`Sent (${json?.data?.threadCode || 'Live Chat'}).`);
+                              setChatText('');
+                            } else {
+                              setChatMsg(json?.message || 'Unable to send message.');
+                            }
                           }
                         } finally {
                           setChatSending(false);
                         }
                       }}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-50 text-white text-xs font-bold shrink-0"
                     >
-                      <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      {chatSending ? '...' : 'Send'}
-                    </button>
-                  </div>
+                      <input
+                        type="text"
+                        value={chatText}
+                        onChange={(e) => setChatText(e.target.value)}
+                        placeholder="Type your message to the Service Supervisor..."
+                        className="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#E5091B]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={chatSending || !chatText.trim()}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-50 text-white text-xs font-bold shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        {chatSending ? '...' : 'Send'}
+                      </button>
+                    </form>
+                  )}
+                  {chatMsg && <p className="text-[11px] text-emerald-700 font-medium">{chatMsg}</p>}
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         </div>

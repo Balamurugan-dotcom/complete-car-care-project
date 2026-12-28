@@ -113,6 +113,8 @@ export function UserProfilePanel({
   const [pwNotice, setPwNotice] = useState(null);
 
   const [copiedRef, setCopiedRef] = useState(false);
+  const [copiedUserCode, setCopiedUserCode] = useState(false);
+  const displayUserCode = user?.userCode || user?.employeeCode || '';
 
   useEffect(() => {
     if (!isEditing) {
@@ -340,12 +342,29 @@ export function UserProfilePanel({
           </div>
 
           <div className="min-w-0">
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white truncate">
-              {user?.name || 'Workspace Member'}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white truncate">
+                {user?.name || 'Workspace Member'}
+              </h2>
+              {displayUserCode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(displayUserCode);
+                    setCopiedUserCode(true);
+                    setTimeout(() => setCopiedUserCode(false), 1800);
+                  }}
+                  title="Copy your unique User ID"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#EEF2FF] dark:bg-indigo-500/20 border border-indigo-200 dark:border-indigo-500/30 text-[#4F46E5] dark:text-indigo-200 font-mono text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-500/30 transition cursor-pointer"
+                >
+                  <span>ID: {displayUserCode}</span>
+                  {copiedUserCode ? <Check size={12} strokeWidth={2} /> : <Copy size={12} strokeWidth={1.75} />}
+                </button>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-slate-500 dark:text-slate-400 mt-1">
               <span className="font-medium text-slate-700 dark:text-slate-300">{roleLabel}</span>
-              {user?.employeeCode && (
+              {user?.employeeCode && user.employeeCode !== user?.userCode && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">{user.employeeCode}</span>
@@ -654,9 +673,9 @@ export function UserProfilePanel({
                     </div>
 
                     <div>
-                      <label className={labelCls}>Employee / Partner Code</label>
+                      <label className={labelCls}>Unique User ID / Partner Code</label>
                       <p className={`${valueCls} font-mono tabular-nums`}>
-                        {user?.employeeCode || String(user?._id || '').slice(-8).toUpperCase() || '—'}
+                        {user?.userCode || user?.employeeCode || String(user?._id || '').slice(-8).toUpperCase() || '—'}
                       </p>
                     </div>
 

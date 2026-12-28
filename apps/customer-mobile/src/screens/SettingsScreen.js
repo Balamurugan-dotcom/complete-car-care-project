@@ -475,18 +475,20 @@ export default function SettingsScreen({
             <Text style={styles.modalTitle}>
               {activeModal === 'about' ? 'About CCCP' : activeModal === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
             </Text>
-            <Text style={{ fontSize: 13, color: COLORS.textSecondary, lineHeight: 20 }}>
-              {activeModal === 'about'
-                ? 'CCCP (Complete Car Care Platform) v1.0.0\nCare • Connect • Assist\nYour trusted automotive service and roadside assistance partner.'
-                : activeModal === 'privacy'
-                ? 'CCCP respects your privacy. Your personal details, vehicle records, and booking history are encrypted and used strictly to deliver automotive services.'
-                : 'By using the CCCP Customer App, you agree to standard service booking, cancellation, and payment terms.'}
-            </Text>
+            <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
+              <Text style={{ fontSize: 13, color: COLORS.textSecondary, lineHeight: 20 }}>
+                {activeModal === 'about'
+                  ? 'CCCP (Complete Car Care Project) v1.0.0\nOperated by Forge India Connect Pvt. Ltd.\n\nCare • Connect • Assist\nYour trusted automotive service, roadside assistance, and insurance facilitation platform.\n\n© Copyright reserved to Forge India Connect Pvt. Ltd.'
+                  : activeModal === 'privacy'
+                  ? 'Forge India Connect Pvt. Ltd. ("FIC", "we", "our") operates CCCP – Complete Car Care Project across our websites, partner portals, and mobile applications.\n\n1. Data We Collect: Name, phone, email, vehicle registration/details, service history, pickup/service location (when requested), and payment reference IDs.\n\n2. How We Use Data: To schedule bookings, dispatch roadside assistance, facilitate authorized motor insurance quotes, provide live support chat, and send booking updates.\n\n3. Security & DPDP Compliance: Aligned with India’s Digital Personal Data Protection (DPDP) Act. Credentials are encrypted, sessions use signed tokens, and role-based access protects your records.\n\n4. Data Sharing: Shared strictly with your selected CCCP service center, assigned technician, or authorized payment/insurance partner as needed to fulfill your request. We never sell personal data.\n\n5. Contact: privacy@forgeindiaconnect.com\n\n© Copyright reserved to Forge India Connect Pvt. Ltd.'
+                  : 'By using the CCCP – Complete Car Care Project app operated by Forge India Connect Pvt. Ltd., you agree to these Terms & Conditions.\n\n1. Bookings & Pricing: Service estimates are based on selected vehicle type and package. Additional parts or repairs require your approval before work begins.\n\n2. Cancellation Policy: If you cancel after booking confirmation, 25% of the advance paid may be deducted as a processing fee and the remaining balance refunded.\n\n3. Roadside Assistance & Insurance: Emergency dispatch depends on partner availability. Motor insurance inquiries are facilitated via authorized partners; Forge India Connect Pvt. Ltd. is not an insurance underwriter.\n\n4. Intellectual Property: All CCCP and Forge India Connect branding, software, and content belong exclusively to Forge India Connect Pvt. Ltd.\n\n5. Governing Law: Governed by the laws of India, subject to the competent courts in Krishnagiri, Tamil Nadu, India.\n\n© Copyright reserved to Forge India Connect Pvt. Ltd.'}
+              </Text>
+            </ScrollView>
             <TouchableOpacity style={styles.primaryBtn} onPress={() => setActiveModal(null)}>
               <Text style={styles.primaryBtnText}>Close</Text>
             </TouchableOpacity>
-    </View>
-    </View>
+          </View>
+        </View>
       </Modal>
       {/* Custom CCCP Feedback Modal */}
       <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>

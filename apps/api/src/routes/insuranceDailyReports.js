@@ -5,6 +5,7 @@ import { InsuranceLead } from '../models/InsuranceLead.js';
 import { ReferralReward } from '../models/ReferralReward.js';
 import { verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { notify } from '../services/notificationService.js';
+import { nextInsuranceDailyReportCode } from '../utils/idGenerator.js';
 const ok = (res, message, data = null, status = 200) => res.status(status).json({ success: true, message, data });
 const fail = (res, message, status = 400) => res.status(status).json({ success: false, message });
 
@@ -86,8 +87,7 @@ router.post('/', authorizeRoles('insurance_sup'), async (req, res) => {
 
     const metrics = await computeDailyMetrics(reportDate);
     const existing = await InsuranceDailyReport.findOne({ supervisorId: req.user._id, reportDate });
-    const count = await InsuranceDailyReport.countDocuments();
-    const reportCode = existing?.reportCode || `IDR-${1001 + count}`;
+    const reportCode = existing?.reportCode || (await nextInsuranceDailyReportCode());
 
     const doc = await InsuranceDailyReport.findOneAndUpdate(
       { supervisorId: req.user._id, reportDate },

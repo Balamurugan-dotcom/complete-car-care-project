@@ -2,12 +2,14 @@ import mongoose from 'mongoose';
 
 const chatThreadSchema = new mongoose.Schema(
   {
+    threadCode: { type: String, unique: true, sparse: true, uppercase: true, trim: true, index: true },
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
       index: true,
     },
+    customerUserCode: { type: String, default: '', uppercase: true, trim: true, index: true },
     customerName: { type: String, default: 'Customer', trim: true },
     customerPhone: { type: String, default: '', trim: true },
     assignedWorkshopId: {
@@ -52,6 +54,7 @@ const chatMessageSchema = new mongoose.Schema(
       enum: ['customer', 'service_supervisor', 'main_admin'],
       required: true,
     },
+    senderUserCode: { type: String, default: '', uppercase: true, trim: true },
     senderName: { type: String, default: 'User', trim: true },
     text: { type: String, required: true, trim: true },
   },

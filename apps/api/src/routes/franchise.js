@@ -11,6 +11,7 @@ import PurchaseOrder from '../models/PurchaseOrder.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { notify } from '../services/notificationService.js';
+import { nextPurchaseOrderCode } from '../utils/idGenerator.js';
 
 const router = express.Router();
 
@@ -393,9 +394,10 @@ router.post('/procurement', async (req, res) => {
     }));
     const totalAmount = items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0);
 
+    const poNumber = await nextPurchaseOrderCode();
     const order = await PurchaseOrder.create({
       franchiseId: targetFranchiseId,
-      orderNumber: `PO-${Date.now().toString().slice(-6)}`,
+      orderNumber: poNumber,
       items,
       totalAmount,
       supplier: String(body.supplier || 'FIC Central Procurement').trim(),

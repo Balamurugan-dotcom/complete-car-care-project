@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { MessageSquare, Send, User, Phone, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { MessageSquare, Send, User, Phone, RefreshCw, Search } from 'lucide-react';
 
 const ROLE_LABELS = {
   customer: 'Customer',
@@ -7,8 +7,23 @@ const ROLE_LABELS = {
   main_admin: 'Main Admin',
 };
 
+function resolveToken(explicitToken) {
+  if (explicitToken) return explicitToken;
+  try {
+    return (
+      localStorage.getItem('fic_token') ||
+      localStorage.getItem('cccp_token') ||
+      localStorage.getItem('token') ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
+
 export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
   const [threads, setThreads] = useState([]);
+  const [search, setSearch] = useState('');
   const [selectedThread, setSelectedThread] = useState(null);
   const [messages, setMessages] = useState([]);
   const [reply, setReply] = useState('');
@@ -16,10 +31,14 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
   const [sending, setSending] = useState(false);
   const endRef = useRef(null);
 
-  const authHeaders = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  const authToken = resolveToken(token);
+  const authHeaders = useMemo(
+    () => ({
+      'Content-Type': 'application/json',
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    }),
+    [authToken]
+  );
 
   const scrollToBottom = useCallback(() => {
     setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
@@ -31,16 +50,14 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
       const json = await res.json();
       if (json?.success && Array.isArray(json.data?.threads)) {
         setThreads(json.data.threads);
-        if (!selectedThread && json.data.threads[0]) {
-          setSelectedThread(json.data.threads[0]);
-        }
+        setSelectedThread((prev) => prev || json.data.threads[0] || null);
       }
     } catch {
       // ignore
     } finally {
       setLoadingThreads(false);
     }
-  }, [apiBase, token]);
+  }, [apiBase, authHeaders]);
 
   const loadMessages = useCallback(
     async (threadId) => {
@@ -61,7 +78,7 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
         // ignore
       }
     },
-    [apiBase, token, scrollToBottom]
+    [apiBase, authHeaders, scrollToBottom]
   );
 
   useEffect(() => {
@@ -76,7 +93,8 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
 
   useEffect(() => {
     if (!realtime || typeof realtime.subscribe !== 'function') return () => {};
-    return realtime.subscribe('new_chat_message', (payload) => {
+    return realtime.subscribe('new_chat_message', (rawPayload) => {
+      const payload = rawPayload?.data || rawPayload;
       const msg = payload?.message;
       const incomingThread = payload?.thread;
       if (!msg) return;
@@ -98,6 +116,16 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
       }
     });
   }, [realtime, selectedThread?._id, scrollToBottom]);
+
+  const filteredThreads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return threads;
+    return threads.filter((t) =>
+      [t.threadCode, t.customerUserCode, t.customerName, t.customerPhone, t.lastMessage]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q))
+    );
+  }, [threads, search]);
 
   const handleSend = async (e) => {
     e?.preventDefault();
@@ -122,6 +150,11 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
           if (prev.some((m) => String(m._id) === String(msg._id))) return prev;
           return [...prev, msg];
         });
+        if (json.data.thread) {
+          setThreads((prev) =>
+            prev.map((t) => (String(t._id) === String(json.data.thread._id) ? json.data.thread : t))
+          );
+        }
         scrollToBottom();
       }
     } catch {
@@ -135,27 +168,39 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-3 min-h-[580px]">
       {/* Left Sidebar: Customer Threads */}
       <div className="border-r border-slate-200 flex flex-col">
-        <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-          <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
-            <MessageSquare className="w-4 h-4 text-[#E5091B]" />
-            Customer Support Inbox ({threads.length})
+        <div className="p-4 border-b border-slate-200 space-y-2.5 bg-slate-50">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
+              <MessageSquare className="w-4 h-4 text-[#E5091B]" strokeWidth={1.75} />
+              Direct Support Chat ({filteredThreads.length})
+            </div>
+            <button
+              type="button"
+              onClick={loadThreads}
+              className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-600"
+              title="Refresh threads"
+            >
+              <RefreshCw className="w-4 h-4" strokeWidth={1.75} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={loadThreads}
-            className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-600"
-            title="Refresh threads"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search QRY ID, CUS ID, name..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-[#E5091B]"
+            />
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {loadingThreads ? (
             <div className="p-6 text-center text-xs text-slate-500">Loading conversations...</div>
-          ) : threads.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500">No customer support chats yet.</div>
+          ) : filteredThreads.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500">No direct support chats yet.</div>
           ) : (
-            threads.map((t) => {
+            filteredThreads.map((t) => {
               const active = String(selectedThread?._id) === String(t._id);
               return (
                 <button
@@ -176,9 +221,21 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
                       </span>
                     )}
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                    {t.threadCode && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
+                        {t.threadCode}
+                      </span>
+                    )}
+                    {t.customerUserCode && (
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[10px] font-bold">
+                        {t.customerUserCode}
+                      </span>
+                    )}
+                  </div>
                   {t.customerPhone && (
-                    <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                      <Phone className="w-3 h-3" /> {t.customerPhone}
+                    <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-1">
+                      <Phone className="w-3 h-3" strokeWidth={1.75} /> {t.customerPhone}
                     </div>
                   )}
                   <div className="text-xs text-slate-600 truncate mt-1">
@@ -198,11 +255,21 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
             <div className="p-4 bg-white border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-full bg-red-50 text-[#E5091B] flex items-center justify-center font-bold">
-                  <User className="w-4 h-4" />
+                  <User className="w-4 h-4" strokeWidth={1.75} />
                 </div>
                 <div>
-                  <div className="font-bold text-sm text-slate-900">{selectedThread.customerName}</div>
-                  <div className="text-xs text-slate-500">{selectedThread.customerPhone || 'Customer'}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900">{selectedThread.customerName}</span>
+                    {selectedThread.customerUserCode && (
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[10px] font-bold">
+                        {selectedThread.customerUserCode}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {selectedThread.threadCode ? `${selectedThread.threadCode} • ` : ''}
+                    {selectedThread.customerPhone || 'Customer'}
+                  </div>
                 </div>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
@@ -213,6 +280,7 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
             <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[440px]">
               {messages.map((m) => {
                 const isCustomer = m.senderRole === 'customer';
+                const label = ROLE_LABELS[m.senderRole] || m.senderName || 'User';
                 return (
                   <div key={m._id} className={`flex ${isCustomer ? 'justify-start' : 'justify-end'}`}>
                     <div
@@ -227,7 +295,8 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
                           isCustomer ? 'text-slate-500' : 'text-red-100'
                         }`}
                       >
-                        {ROLE_LABELS[m.senderRole] || m.senderName}
+                        {label}
+                        {m.senderUserCode ? ` • ${m.senderUserCode}` : ''}
                       </div>
                       <div>{m.text}</div>
                       <div
@@ -257,7 +326,7 @@ export function LiveChatInboxPanel({ apiBase = '/api/v1', token, realtime }) {
                 disabled={!reply.trim() || sending}
                 className="px-4 py-2.5 rounded-full bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
-                <Send className="w-3.5 h-3.5" /> Send
+                <Send className="w-3.5 h-3.5" strokeWidth={1.75} /> Send
               </button>
             </form>
           </>

@@ -12,6 +12,7 @@ const userSchema = new mongoose.Schema(
       enum: ['admin', 'franchise_owner', 'service_sup', 'insurance_sup', 'technician', 'customer'],
       required: true,
     },
+    userCode: { type: String, unique: true, sparse: true, uppercase: true, trim: true, index: true },
     franchiseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Franchise', default: null },
     registrationSource: { type: String, enum: ['direct', 'franchise', 'admin', null], default: null },
     isDirectTechnician: { type: Boolean, default: false },

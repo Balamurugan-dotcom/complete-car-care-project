@@ -68,7 +68,9 @@ export default function FranchiseProfileScreen({ user, onLogout }) {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{user?.shopName || user?.franchiseName || 'CCCP Service Center'}</Text>
-            <Text style={styles.sub}>Owner: {user?.name || '—'}</Text>
+            <Text style={styles.sub}>
+              Owner: {user?.name || '—'}{user?.userCode ? `  •  ID: ${user.userCode}` : ''}
+            </Text>
             <Text style={styles.sub}>{user?.phone || user?.mobile ? `+91 ${user.phone || user.mobile}` : user?.email || ''}</Text>
           </View>
         </View>
@@ -96,6 +98,9 @@ export default function FranchiseProfileScreen({ user, onLogout }) {
           <LogOut size={18} color={COLORS.emergency} strokeWidth={1.85} />
           <Text style={styles.logoutText}>Logout</Text>
         </TouchableOpacity>
+        <Text style={{ fontSize: 10.5, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6 }}>
+          © Copyright reserved to Forge India Connect Pvt. Ltd.
+        </Text>
       </ScrollView>
 
       <Modal visible={Boolean(popup)} transparent animationType="none" onRequestClose={() => setPopup(null)}>

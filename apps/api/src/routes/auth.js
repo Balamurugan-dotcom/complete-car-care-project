@@ -8,6 +8,7 @@ import { emitRealtimeEvent } from '../services/realtime.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { notify } from '../services/notificationService.js';
 import { Notification } from '../models/SupportAndAudit.js';
+import { nextUserCode, nextFranchiseAppCode } from '../utils/idGenerator.js';
 
 const DEMO_USERS = [
   {
@@ -17,7 +18,8 @@ const DEMO_USERS = [
     phone: '9000000001',
     altPhone: '9845011220',
     role: 'admin',
-    employeeCode: 'FIC-ADM-001',
+    userCode: 'ADM-001',
+    employeeCode: 'ADM-001',
     designation: 'Chief Operations Administrator',
     assignedZone: 'National HQ — Bengaluru',
     address: '42 MG Road, Prestige Meridian Tower, Bengaluru',
@@ -42,8 +44,9 @@ const DEMO_USERS = [
     phone: '9000000002',
     altPhone: '9845022331',
     role: 'franchise_owner',
+    userCode: 'FRN-001',
     franchiseId: 'fr-01',
-    employeeCode: 'FIC-FR-001',
+    employeeCode: 'FRN-001',
     designation: 'Managing Partner — AutoCare Hub Indiranagar',
     assignedZone: 'Bengaluru East',
     address: '100 Feet Road, HAL 2nd Stage, Indiranagar',
@@ -65,6 +68,7 @@ const DEMO_USERS = [
     email: 'pending@ficcccp.in',
     phone: '9000000003',
     role: 'franchise_owner',
+    userCode: 'FRN-002',
     franchiseId: 'fr-02',
     designation: 'Franchise Applicant',
     city: 'Bengaluru',
@@ -82,7 +86,8 @@ const DEMO_USERS = [
     phone: '9000000004',
     altPhone: '9845044552',
     role: 'service_sup',
-    employeeCode: 'FIC-SRV-104',
+    userCode: 'SSP-001',
+    employeeCode: 'SSP-001',
     designation: 'Regional Service Quality Supervisor',
     assignedZone: 'Bengaluru Metro & Mysuru',
     address: '18 Indiranagar 12th Main, Bengaluru',
@@ -108,7 +113,8 @@ const DEMO_USERS = [
     phone: '9000000005',
     altPhone: '9845055663',
     role: 'insurance_sup',
-    employeeCode: 'FIC-INS-208',
+    userCode: 'ISP-001',
+    employeeCode: 'ISP-001',
     designation: 'Lead Motor Insurance Supervisor',
     assignedZone: 'South India Underwriting Desk',
     address: '27 Koramangala 4th Block, Bengaluru',
@@ -135,8 +141,9 @@ const DEMO_USERS = [
     phone: '9000000006',
     altPhone: '9845099887',
     role: 'technician',
+    userCode: 'TEC-001',
     franchiseId: 'fr-01',
-    employeeCode: 'EMP-2041',
+    employeeCode: 'TEC-001',
     designation: 'Senior Automobile Technician',
     assignedZone: 'Indiranagar Hub',
     address: '74 Domlur 2nd Stage, Bengaluru',
@@ -165,6 +172,7 @@ const DEMO_USERS = [
     phone: '9000000007',
     altPhone: '9880123456',
     role: 'customer',
+    userCode: 'CUS-001',
     address: 'Flat 402, Palm Grove Residency, HSR Layout Sector 2',
     city: 'Bengaluru',
     state: 'Karnataka',
@@ -367,8 +375,10 @@ router.post('/register/customer', async (req, res) => {
       );
       if (existsOffline) return fail(res, 'Phone or email already registered', 409);
 
+      const offlineUserCode = await nextUserCode('customer');
       const customerRecord = {
         _id: `cust-${Date.now()}`,
+        userCode: offlineUserCode,
         name: cleanName,
         phone: cleanPhone,
         email: cleanEmail,
@@ -400,7 +410,9 @@ router.post('/register/customer', async (req, res) => {
       if (refUser) referredBy = refUser._id;
     }
 
+    const customerCode = await nextUserCode('customer');
     const user = await User.create({
+      userCode: customerCode,
       name: cleanName,
       phone: cleanPhone,
       email: cleanEmail,
@@ -502,8 +514,10 @@ router.post('/register/technician', async (req, res) => {
       if (existsOffline) return fail(res, 'Phone or email already registered', 409);
 
       const passwordHash = await hashPassword(password);
+      const techCode = await nextUserCode('technician');
       const techRecord = {
         _id: `offline-tech-${Date.now()}`,
+        userCode: techCode,
         name: cleanName,
         phone: cleanPhone,
         email: cleanEmail,
@@ -514,7 +528,7 @@ router.post('/register/technician', async (req, res) => {
         isDirectTechnician: true,
         accountStatus: 'pending',
         isActive: true,
-        employeeCode: employeeCode || `FIC-TECH-${Math.floor(100 + Math.random() * 899)}`,
+        employeeCode: employeeCode || techCode,
         skills: Array.isArray(skills) ? skills : [],
         city: city ? String(city).trim() : '',
         state: state ? String(state).trim() : '',
@@ -535,7 +549,9 @@ router.post('/register/technician', async (req, res) => {
     if (exists) return fail(res, 'Phone or email already registered', 409);
 
     const passwordHash = await hashPassword(password);
+    const techCode = await nextUserCode('technician');
     const user = await User.create({
+      userCode: techCode,
       name: cleanName,
       phone: cleanPhone,
       email: cleanEmail,
@@ -546,7 +562,7 @@ router.post('/register/technician', async (req, res) => {
       isDirectTechnician: true,
       accountStatus: 'pending',
       isActive: true,
-      employeeCode: employeeCode || `FIC-TECH-${Math.floor(100 + Math.random() * 899)}`,
+      employeeCode: employeeCode || techCode,
       skills: Array.isArray(skills) ? skills : [],
       city: city ? String(city).trim() : '',
       state: state ? String(state).trim() : '',
@@ -598,7 +614,7 @@ router.post('/register/franchise', async (req, res) => {
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanPhone = phone.trim();
-    const appCode = `FRN-APP-${String(Math.floor(10000 + Math.random() * 90000))}`;
+    const appCode = await nextFranchiseAppCode();
     const passwordHash = await hashPassword(password);
 
     if (mongoose.connection.readyState !== 1) {
@@ -609,8 +625,10 @@ router.post('/register/franchise', async (req, res) => {
 
       const ownerId = `fr-owner-${Date.now()}`;
       const franchiseId = `fr-${Date.now()}`;
+      const frOwnerCode = await nextUserCode('franchise_owner');
       const ownerRecord = {
         _id: ownerId,
+        userCode: frOwnerCode,
         name: name.trim(),
         phone: cleanPhone,
         alternateMobile: String(alternateMobile || '').trim(),
@@ -622,6 +640,7 @@ router.post('/register/franchise', async (req, res) => {
         pincode: String(pincode || '').trim(),
         email: cleanEmail,
         role: 'franchise_owner',
+        employeeCode: frOwnerCode,
         franchiseId,
         isActive: true,
         kycStatus: 'pending',
@@ -686,7 +705,10 @@ router.post('/register/franchise', async (req, res) => {
     const exists = await User.findOne({ $or: [{ phone: cleanPhone }, { email: cleanEmail }] });
     if (exists) return fail(res, 'Phone or email already registered', 409);
 
+    const frOwnerCode = await nextUserCode('franchise_owner');
     const owner = await User.create({
+      userCode: frOwnerCode,
+      employeeCode: frOwnerCode,
       name: name.trim(),
       phone: cleanPhone,
       alternateMobile: String(alternateMobile || '').trim(),
@@ -870,7 +892,8 @@ router.post('/login', async (req, res) => {
         });
       }
 
-      const demo = DEMO_USERS.find((u) => u.email === idLower || u.phone === cleanId) || getOfflineStaffByIdentifier(cleanId);
+      const idUpper = cleanId.toUpperCase();
+      const demo = DEMO_USERS.find((u) => u.email === idLower || u.phone === cleanId || String(u.userCode || '').toUpperCase() === idUpper) || getOfflineStaffByIdentifier(cleanId);
       let validDemoPw = false;
       if (demo) {
         const customHash = DEMO_PASSWORD_HASHES.get(demo._id);
@@ -935,7 +958,7 @@ router.post('/login', async (req, res) => {
 
     const userQuery = cleanId.includes('@')
       ? { email: idLower }
-      : { $or: [{ phone: cleanId }, { email: idLower }] };
+      : { $or: [{ phone: cleanId }, { email: idLower }, { userCode: cleanId.toUpperCase() }] };
     const user = await User.findOne(userQuery).select('-pushTokens -__v').lean();
     if (!user) return fail(res, 'Invalid credentials', 401);
 

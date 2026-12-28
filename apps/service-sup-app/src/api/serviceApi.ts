@@ -8,6 +8,8 @@ import {
   CustomerQuery,
   DailyReport,
   DelayReasonCode,
+  DelayResponseItem,
+  DelayResponseReviewStatus,
   EscalationReport,
   EscalationSeverity,
   FranchiseSLA,
@@ -40,6 +42,7 @@ const STORAGE_KEYS = {
   dailyReports: '@fic_svc_daily_reports',
   notifications: '@fic_svc_notifications',
   services: '@fic_svc_services',
+  delayResponses: '@fic_svc_delay_responses',
 };
 
 export type PersistedCollectionKey =
@@ -52,7 +55,8 @@ export type PersistedCollectionKey =
   | 'escalations'
   | 'dailyReports'
   | 'notifications'
-  | 'services';
+  | 'services'
+  | 'delayResponses';
 
 async function getToken(): Promise<string | null> {
   try {
@@ -316,6 +320,7 @@ export async function loginSupervisor(
     phone: String(user?.phone || (!isEmail ? cleanId : '')),
     role: role || 'service_sup',
     cluster: String(user?.cluster || user?.city || 'Bengaluru Operations Cluster'),
+    userCode: String(user?.userCode || user?.employeeCode || ''),
   };
 
   await saveSession(token, profile);
@@ -367,6 +372,7 @@ function mapStoreCategory(raw: string): StoreCategory {
 
 function mapTargetTab(raw?: string): NavTabId {
   const s = String(raw || '').toLowerCase();
+  if (s.includes('delay')) return 'delayResponses';
   if (s.includes('store') || s.includes('order')) return 'store';
   if (s.includes('quer') || s.includes('est')) return 'queries';
   if (s.includes('report') || s.includes('esc')) return 'reports';
@@ -791,7 +797,7 @@ export async function fetchLiveNotifications(): Promise<ApiResult<NotificationIt
     detail: String(n.message || n.body || ''),
     time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Now',
     severity: n.priority === 'urgent' || n.priority === 'high' ? 'critical' : n.priority === 'medium' ? 'warning' : 'info',
-    targetTab: mapTargetTab(n.category || n.type || n.title),
+    targetTab: mapTargetTab(`${n.subCategory || ''} ${n.actionPath || ''} ${n.title || ''} ${n.category || ''} ${n.type || ''}`),
     read: Boolean(n.isRead ?? n.read),
   }));
   return { success: true, message: res.message, data: mapped };
@@ -916,4 +922,59 @@ export async function unregisterDeviceTokenApi(deviceToken: string): Promise<Api
   });
 }
 
-export type { FranchiseSLA, GarageService, CustomerQuery, Technician };
+export async function fetchLiveDelayResponses(): Promise<ApiResult<DelayResponseItem[]>> {
+  const res = await apiRequest<any[]>('/admin/delay-responses');
+  if (!res.success || !Array.isArray(res.data)) {
+    return { ...res, data: [] };
+  }
+  const mapped: DelayResponseItem[] = res.data.map((r: any) => {
+    const allowed: DelayResponseReviewStatus[] = ['awaiting_reply', 'pending_review', 'approved', 'escalated'];
+    const rawStatus = String(r?.reviewStatus || '').toLowerCase() as DelayResponseReviewStatus;
+    const reviewStatus: DelayResponseReviewStatus = allowed.includes(rawStatus)
+      ? rawStatus
+      : r?.status === 'resolved'
+      ? 'approved'
+      : r?.delayReason
+      ? 'pending_review'
+      : 'awaiting_reply';
+    const sub = r?.submittedBy && typeof r.submittedBy === 'object' ? r.submittedBy : null;
+    const rep = r?.repliedBy && typeof r.repliedBy === 'object' ? r.repliedBy : null;
+    const rev = r?.reviewedBy && typeof r.reviewedBy === 'object' ? r.reviewedBy : null;
+    return {
+      id: String(r?._id || r?.id || ''),
+      reportCode: String(r?.reportCode || 'DLY'),
+      targetLabel: String(r?.targetLabel || 'Partner Franchise'),
+      franchiseId: String(r?.targetId || ''),
+      bookingCode: String(r?.bookingCode || ''),
+      issueCategory: String(r?.issueCategory || 'Delay Response'),
+      description: String(r?.description || ''),
+      delayReason: String(r?.delayReason || ''),
+      delayEta: String(r?.delayEta || ''),
+      repliedByName: String(r?.repliedByName || rep?.name || ''),
+      repliedByCode: String(r?.repliedByCode || rep?.userCode || ''),
+      franchiseReplyAt: r?.franchiseReplyAt ? new Date(r.franchiseReplyAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '',
+      reviewStatus,
+      supervisorReviewNote: String(r?.supervisorReviewNote || ''),
+      reviewedByName: String(r?.reviewedByName || rev?.name || ''),
+      reviewedAt: r?.reviewedAt ? new Date(r.reviewedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '',
+      submittedByName: String(sub?.name || ''),
+      submittedByCode: String(sub?.userCode || ''),
+      createdAt: r?.createdAt ? new Date(r.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '',
+      fromApi: true,
+    };
+  });
+  return { success: true, message: res.message, data: mapped };
+}
+
+export async function reviewDelayResponseApi(
+  id: string,
+  decision: 'approved' | 'escalated',
+  note: string,
+): Promise<ApiResult<any>> {
+  return apiRequest(`/admin/delay-responses/${id}/review`, {
+    method: 'PATCH',
+    body: { decision, note: String(note || '').trim() },
+  });
+}
+
+export type { FranchiseSLA, GarageService, CustomerQuery, Technician, DelayResponseItem };

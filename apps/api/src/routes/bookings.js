@@ -18,6 +18,12 @@ import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { notify } from '../services/notificationService.js';
 import { sanitizeCompletionLocation, sanitizeCompletionPhotos, sanitizeCompletionPhoto } from '../utils/completionUpload.js';
+import {
+  nextBookingCode,
+  nextQueryCode,
+  nextEscalationCode,
+  nextDailyReportCode,
+} from '../utils/idGenerator.js';
 
 const router = express.Router();
 
@@ -265,15 +271,111 @@ router.get('/bookings', authorizeRoles('customer', 'franchise_owner', 'technicia
     }
 
     const bookings = await ServiceBooking.find(filter)
-      .populate('customerId', 'name phone email')
+      .populate('customerId', 'name phone email userCode')
       .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
-      .populate('assignedTechId', 'name phone email employeeCode')
+      .populate('assignedTechId', 'name phone email employeeCode userCode')
       .sort({ createdAt: -1 });
 
     const bookingIds = bookings.map((b) => b._id);
     const estimates = await Estimate.find({ bookingId: { $in: bookingIds } });
 
     return ok(res, 'Bookings fetched', { bookings, estimates });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Unified open + recent customer queries across ServiceBooking and MembershipBooking
+router.get('/bookings/open-queries', authorizeRoles('service_sup', 'admin'), async (req, res) => {
+  try {
+    const queryMatch = {
+      $or: [
+        { 'customerQuery.hasOpenQuery': true },
+        { 'customerQuery.message': { $exists: true, $nin: ['', null] } },
+        { 'customerQuery.queryText': { $exists: true, $nin: ['', null] } },
+        { 'customerQuery.messages.0': { $exists: true } },
+      ],
+    };
+
+    const { MembershipBooking } = await import('../models/Membership.js');
+    const [svcBookings, memBookings] = await Promise.all([
+      ServiceBooking.find(queryMatch)
+        .populate('customerId', 'name phone email userCode')
+        .populate('franchiseId', 'garageName franchiseCode city')
+        .sort({ 'customerQuery.raisedAt': -1, updatedAt: -1 })
+        .lean(),
+      MembershipBooking.find(queryMatch)
+        .populate('customerId', 'name phone email userCode')
+        .populate('franchiseId', 'garageName franchiseCode city')
+        .sort({ 'customerQuery.raisedAt': -1, updatedAt: -1 })
+        .lean(),
+    ]);
+
+    const normalize = async (doc, type) => {
+      const cq = doc.customerQuery || {};
+      let queryCode = cq.queryCode || '';
+      if (!queryCode) {
+        queryCode = await nextQueryCode();
+        const coll = type === 'membership' ? MembershipBooking.collection : ServiceBooking.collection;
+        coll.updateOne({ _id: doc._id }, { $set: { 'customerQuery.queryCode': queryCode } }).catch(() => {});
+      }
+      const customerCode = doc.customerUserCode || doc.customerId?.userCode || '';
+      const messages = Array.isArray(cq.messages) && cq.messages.length > 0
+        ? cq.messages
+        : [
+            ...(cq.message || cq.queryText
+              ? [{
+                  sender: 'customer',
+                  senderName: doc.customerId?.name || 'Customer',
+                  senderUserCode: customerCode,
+                  text: cq.message || cq.queryText,
+                  sentAt: cq.raisedAt || doc.updatedAt || doc.createdAt,
+                }]
+              : []),
+            ...(cq.supervisorReply
+              ? [{
+                  sender: 'supervisor',
+                  senderName: 'Service Supervisor',
+                  senderUserCode: '',
+                  text: cq.supervisorReply,
+                  sentAt: cq.repliedAt || cq.resolvedAt || doc.updatedAt,
+                }]
+              : []),
+          ];
+
+      const status =
+        cq.status ||
+        (cq.hasOpenQuery ? (cq.supervisorReply ? 'pending' : 'new') : 'resolved');
+
+      return {
+        _id: doc._id,
+        type,
+        bookingCode: doc.bookingCode || doc.bookingId || 'BK',
+        serviceName: doc.serviceName || '',
+        customerId: doc.customerId || null,
+        customerName: doc.customerId?.name || 'Customer',
+        customerPhone: doc.customerId?.phone || '',
+        customerUserCode: customerCode,
+        franchiseId: doc.franchiseId || null,
+        garageName: doc.franchiseId?.garageName || 'CCCP Hub',
+        customerQuery: {
+          ...cq,
+          queryCode,
+          status,
+          message: cq.message || cq.queryText || (messages[0]?.text || ''),
+          messages,
+        },
+        updatedAt: doc.updatedAt || doc.createdAt,
+        createdAt: doc.createdAt,
+      };
+    };
+
+    const items = [];
+    for (const d of svcBookings) items.push(await normalize(d, 'service'));
+    for (const d of memBookings) items.push(await normalize(d, 'membership'));
+    items.sort((a, b) => new Date(b.customerQuery?.raisedAt || b.updatedAt || 0) - new Date(a.customerQuery?.raisedAt || a.updatedAt || 0));
+
+    return ok(res, 'Customer queries fetched', items);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -334,8 +436,7 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
     const computedTotal = Math.max(0, baseServicePrice + doorstepFee);
     const advanceAmount = Math.max(100, Math.round(computedTotal * 0.25));
     const remainingBalance = Math.max(0, computedTotal - advanceAmount);
-    const count = await ServiceBooking.countDocuments();
-    const bookingCode = `FIC-${1045 + count}`;
+    const bookingCode = await nextBookingCode();
     let orderId = `ORD_${bookingCode}_${Date.now()}`;
     let razorpayOrderId = '';
     const amountPaise = Math.round(advanceAmount * 100);
@@ -743,13 +844,13 @@ router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
     const price = est + doorstepFee + gst;
     const adv = 0;
     const bal = price;
-    const count = await ServiceBooking.countDocuments();
-    const bookingCode = `FIC-${1045 + count}`;
+    const bookingCode = await nextBookingCode();
     const slaDeadline = new Date(Date.now() + (service.estimatedDurationMins || 90) * 60 * 1000);
 
     const booking = await ServiceBooking.create({
       bookingCode,
       customerId: req.user._id,
+      customerUserCode: req.user.userCode || '',
       vehicleId: vehicle._id,
       vehicleSnapshot: {
         registrationNumber: vehicle.registrationNumber,
@@ -1839,7 +1940,7 @@ router.get('/reports', authorizeRoles('admin', 'service_sup'), async (req, res) 
 router.post('/reports', authorizeRoles('service_sup'), async (req, res) => {
   try {
     const body = req.body || {};
-    const count = await SupervisorReport.countDocuments();
+    const escCode = await nextEscalationCode();
     const report = await SupervisorReport.create({
       bookingId: body.bookingId || undefined,
       franchiseId: body.franchiseId || undefined,
@@ -1847,7 +1948,7 @@ router.post('/reports', authorizeRoles('service_sup'), async (req, res) => {
       severity: ['low', 'medium', 'high', 'critical'].includes(body.severity) ? body.severity : 'medium',
       summary: String(body.summary || body.title || '').trim().slice(0, 200),
       details: String(body.details || body.description || '').trim().slice(0, 2000),
-      reportCode: `ESC-${102 + count}`,
+      reportCode: escCode,
       submittedBy: req.user._id,
       supervisorRole: 'service_sup',
     });
@@ -1912,46 +2013,87 @@ router.patch('/reports/:id', authorizeRoles('admin'), async (req, res) => {
   }
 });
 
-// Customer: Raise a Service / Delay Query
+// Customer: Raise a Service / Delay Query (Service or Membership booking)
 router.post('/bookings/:id/customer-query', authorizeRoles('customer', 'admin'), async (req, res) => {
   try {
     const { message, category } = req.body || {};
-    const cleanMsg = String(message || '').trim();
+    const cleanMsg = String(message || '').trim().slice(0, 1000);
     if (!cleanMsg) return fail(res, 'Query message is required', 400);
 
     const id = String(req.params.id || '').trim();
-    const filter = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { bookingCode: id };
-    if (req.user.role === 'customer') filter.customerId = req.user._id;
-    let booking = await ServiceBooking.findOne(filter);
+    const isOid = mongoose.Types.ObjectId.isValid(id);
+    const svcFilter = isOid ? { _id: id } : { bookingCode: id };
+    const memFilter = isOid ? { _id: id } : { bookingId: id };
+    if (req.user.role === 'customer') {
+      svcFilter.customerId = req.user._id;
+      memFilter.customerId = req.user._id;
+    }
+
+    let booking = await ServiceBooking.findOne(svcFilter);
     let isMembership = false;
+    const { MembershipBooking } = await import('../models/Membership.js');
     if (!booking) {
-      const { MembershipBooking } = await import('../models/Membership.js');
-      booking = await MembershipBooking.findOne(filter);
+      booking = await MembershipBooking.findOne(memFilter);
       if (booking) isMembership = true;
     }
     if (!booking) return fail(res, 'Booking not found', 404);
 
+    const existingQuery = booking.customerQuery?.toObject
+      ? booking.customerQuery.toObject()
+      : { ...(booking.customerQuery || {}) };
+    const isAlreadyResolved =
+      existingQuery.status === 'resolved' ||
+      (Boolean(existingQuery.resolvedAt) && existingQuery.hasOpenQuery === false);
+    if (isAlreadyResolved && (req.body?.replyOnly === true || String(category || '').trim() === 'Live Chat')) {
+      return fail(res, 'This query has been resolved and live chat is closed.', 400);
+    }
+    const queryCode = existingQuery.queryCode || (await nextQueryCode());
+    const cleanCategory = String(category || existingQuery.category || 'Support Query').trim().slice(0, 60);
+    const prevMessages = Array.isArray(existingQuery.messages) ? [...existingQuery.messages] : [];
+    if (prevMessages.length === 0 && (existingQuery.message || existingQuery.queryText)) {
+      prevMessages.push({
+        sender: 'customer',
+        senderName: req.user.name || 'Customer',
+        senderUserCode: req.user.userCode || '',
+        text: existingQuery.message || existingQuery.queryText,
+        sentAt: existingQuery.raisedAt || new Date(),
+      });
+    }
+    const newMsg = {
+      sender: 'customer',
+      senderName: req.user.name || 'Customer',
+      senderUserCode: req.user.userCode || '',
+      text: cleanMsg,
+      sentAt: new Date(),
+    };
+    prevMessages.push(newMsg);
+
     const nextQuery = {
-      ...(booking.customerQuery || {}),
+      ...existingQuery,
+      queryCode,
       hasOpenQuery: true,
-      category: String(category || 'Service Delay').trim(),
+      status: 'new',
+      category: cleanCategory,
       message: cleanMsg,
+      queryText: cleanMsg,
       raisedAt: new Date(),
       raisedBy: req.user._id,
+      messages: prevMessages,
     };
-    if (isMembership) {
-      await booking.constructor.collection.updateOne({ _id: booking._id }, { $set: { customerQuery: nextQuery } });
-      booking.customerQuery = nextQuery;
-    } else {
-      await ServiceBooking.collection.updateOne({ _id: booking._id }, { $set: { customerQuery: nextQuery } });
-      booking.customerQuery = nextQuery;
-    }
+
+    const targetModel = isMembership ? MembershipBooking : ServiceBooking;
+    await targetModel.updateOne(
+      { _id: booking._id },
+      { $set: { customerQuery: nextQuery, customerUserCode: req.user.userCode || booking.customerUserCode || '' } }
+    );
+    booking.customerQuery = nextQuery;
+    const displayBookingCode = booking.bookingCode || booking.bookingId || queryCode;
 
     notify({
       roles: ['service_sup', 'admin'],
       franchiseId: booking.franchiseId || null,
-      title: `Customer Query — ${booking.bookingCode || booking._id}`,
-      body: `${booking.customerQuery.category}: ${cleanMsg.slice(0, 120)}`,
+      title: `Customer Query (${queryCode})`,
+      body: `${req.user.userCode ? `[${req.user.userCode}] ` : ''}${cleanCategory}: ${cleanMsg.slice(0, 120)}`,
       category: 'alert',
       subCategory: 'customer_query',
       priority: 'high',
@@ -1959,43 +2101,115 @@ router.post('/bookings/:id/customer-query', authorizeRoles('customer', 'admin'),
       link: '/service-sup/queries',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => { });
+    }).catch(() => {});
 
     emitRealtimeEvent({
       event: 'booking:updated',
-      data: { bookingId: String(booking._id), bookingCode: booking.bookingCode, customerQuery: booking.customerQuery },
+      data: {
+        bookingId: String(booking._id),
+        bookingCode: displayBookingCode,
+        queryCode,
+        type: isMembership ? 'membership' : 'service',
+        customerUserCode: req.user.userCode || '',
+        customerQuery: nextQuery,
+      },
+      userIds: [booking.customerId].filter(Boolean),
       roles: ['service_sup', 'admin'],
       franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
     });
 
-    return ok(res, 'Query submitted to Service Support', { customerQuery: booking.customerQuery });
+    return ok(res, 'Query submitted to Service Support', {
+      queryCode,
+      bookingCode: displayBookingCode,
+      customerQuery: nextQuery,
+    });
   } catch (err) {
     return fail(res, err.message, 500);
   }
 });
 
-// Service Supervisor: Delay Reason & Customer Query Update
-router.patch('/bookings/:id/delay-update', authorizeRoles('service_sup'), async (req, res) => {
+// Service Supervisor / Admin: Delay Reason & Customer Query Update (Service or Membership booking)
+router.patch('/bookings/:id/delay-update', authorizeRoles('service_sup', 'admin'), async (req, res) => {
   try {
-    const { delayReasonCode, delayRemarks, revisedEta, supervisorReply, resolveQuery } = req.body;
-    const booking = await ServiceBooking.findById(req.params.id);
+    const { delayReasonCode, delayRemarks, revisedEta, supervisorReply, resolveQuery, status } = req.body || {};
+    const id = String(req.params.id || '').trim();
+    const isOid = mongoose.Types.ObjectId.isValid(id);
+    const { MembershipBooking } = await import('../models/Membership.js');
+
+    let booking = await ServiceBooking.findOne(isOid ? { _id: id } : { bookingCode: id });
+    let isMembership = false;
+    if (!booking) {
+      booking = await MembershipBooking.findOne(isOid ? { _id: id } : { bookingId: id });
+      if (booking) isMembership = true;
+    }
     if (!booking) return fail(res, 'Booking not found', 404);
 
-    if (delayReasonCode !== undefined) booking.delayReasonCode = delayReasonCode;
-    if (delayRemarks !== undefined) booking.delayRemarks = delayRemarks;
-    if (revisedEta) booking.revisedEta = new Date(revisedEta);
-    if (supervisorReply !== undefined) {
-      booking.customerQuery = {
-        ...booking.customerQuery,
-        hasOpenQuery: resolveQuery ? false : (booking.customerQuery?.hasOpenQuery || false),
-        supervisorReply,
-        resolvedAt: resolveQuery ? new Date() : booking.customerQuery?.resolvedAt,
-      };
+    if (!isMembership) {
+      if (delayReasonCode !== undefined) booking.delayReasonCode = delayReasonCode;
+      if (delayRemarks !== undefined) booking.delayRemarks = delayRemarks;
+      if (revisedEta) booking.revisedEta = new Date(revisedEta);
     }
-    await booking.save();
+
+    const existingQuery = booking.customerQuery?.toObject
+      ? booking.customerQuery.toObject()
+      : { ...(booking.customerQuery || {}) };
+    const queryCode = existingQuery.queryCode || (await nextQueryCode());
+    const prevMessages = Array.isArray(existingQuery.messages) ? [...existingQuery.messages] : [];
+    if (prevMessages.length === 0 && (existingQuery.message || existingQuery.queryText)) {
+      prevMessages.push({
+        sender: 'customer',
+        senderName: 'Customer',
+        senderUserCode: booking.customerUserCode || '',
+        text: existingQuery.message || existingQuery.queryText,
+        sentAt: existingQuery.raisedAt || booking.createdAt || new Date(),
+      });
+    }
+
+    const cleanReply = typeof supervisorReply === 'string' ? supervisorReply.trim().slice(0, 1000) : undefined;
+    if (cleanReply) {
+      prevMessages.push({
+        sender: req.user.role === 'admin' ? 'admin' : 'supervisor',
+        senderName: req.user.name || (req.user.role === 'admin' ? 'Admin' : 'Service Supervisor'),
+        senderUserCode: req.user.userCode || '',
+        text: cleanReply,
+        sentAt: new Date(),
+      });
+    }
+
+    const allowedStatuses = ['new', 'pending', 'resolved'];
+    let nextStatus = existingQuery.status || (existingQuery.hasOpenQuery ? 'new' : 'resolved');
+    if (resolveQuery === true || status === 'resolved') nextStatus = 'resolved';
+    else if (allowedStatuses.includes(status)) nextStatus = status;
+    else if (cleanReply) nextStatus = 'pending';
+
+    const nextQuery = {
+      ...existingQuery,
+      queryCode,
+      status: nextStatus,
+      hasOpenQuery: nextStatus !== 'resolved',
+      supervisorReply: cleanReply !== undefined && cleanReply !== '' ? cleanReply : (existingQuery.supervisorReply || ''),
+      repliedAt: cleanReply ? new Date() : existingQuery.repliedAt,
+      resolvedAt: nextStatus === 'resolved' ? new Date() : existingQuery.resolvedAt,
+      messages: prevMessages,
+    };
+
+    booking.customerQuery = nextQuery;
+    if (isMembership) {
+      await MembershipBooking.updateOne({ _id: booking._id }, { $set: { customerQuery: nextQuery } });
+    } else {
+      await booking.save();
+    }
+
+    const displayBookingCode = booking.bookingCode || booking.bookingId || queryCode;
     emitRealtimeEvent({
       event: 'booking:updated',
-      data: booking,
+      data: {
+        bookingId: String(booking._id),
+        bookingCode: displayBookingCode,
+        queryCode,
+        type: isMembership ? 'membership' : 'service',
+        customerQuery: nextQuery,
+      },
       userIds: [booking.customerId, booking.assignedTechId].filter(Boolean),
       franchiseIds: [booking.franchiseId].filter(Boolean),
       roles: ['admin', 'service_sup'],
@@ -2004,19 +2218,22 @@ router.patch('/bookings/:id/delay-update', authorizeRoles('service_sup'), async 
       notify({
         userId: booking.customerId,
         franchiseId: booking.franchiseId || null,
-        title: `Update on Booking ${booking.bookingCode}`,
-        body: supervisorReply || delayRemarks || `Delay reason updated: ${delayReasonCode || 'Service update'}.`,
+        title: `Update on ${queryCode} (${displayBookingCode})`,
+        body: cleanReply || delayRemarks || `Query status updated to ${nextStatus}.`,
         category: 'booking',
         subCategory: 'delay_update',
         priority: 'high',
         eventKey: 'booking.delay_updated',
-        link: '/account/bookings',
+        link: '/bookings',
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => { });
+      }).catch(() => {});
     }
-    return ok(res, 'Delay reason and customer update saved', booking);
+    return ok(res, 'Query and update saved', {
+      ...((typeof booking.toObject === 'function') ? booking.toObject() : booking),
+      customerQuery: nextQuery,
+    });
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -2079,19 +2296,7 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       nextShiftHandover,
       supervisorNotes,
     } = req.body;
-    const lastReport = await DailySupervisorReport.findOne({ reportCode: /^DSR-\d{4}-\d+/ })
-      .sort({ createdAt: -1 })
-      .select('reportCode')
-      .lean();
-    const year = new Date().getFullYear();
-    const lastSeqMatch = String(lastReport?.reportCode || '').match(/(\d+)$/);
-    const count = await DailySupervisorReport.countDocuments();
-    const nextSeq = Math.max(count + 1, lastSeqMatch ? Number(lastSeqMatch[1]) + 1 : 1);
-    let reportCode = `DSR-${year}-${String(nextSeq).padStart(3, '0')}`;
-    const existingCode = await DailySupervisorReport.exists({ reportCode });
-    if (existingCode) {
-      reportCode = `DSR-${year}-${String(Date.now()).slice(-5)}`;
-    }
+    const reportCode = await nextDailyReportCode();
     const safeBreakdown = Array.isArray(pendingBreakdown)
       ? pendingBreakdown.map((item) => ({
         ...(item?.bookingId && mongoose.Types.ObjectId.isValid(item.bookingId) ? { bookingId: item.bookingId } : {}),

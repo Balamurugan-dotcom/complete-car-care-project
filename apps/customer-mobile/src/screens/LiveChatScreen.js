@@ -196,25 +196,33 @@ export function LiveChatScreen({ user, onBack }) {
         />
       )}
 
-      {/* Fixed Bottom Input Bar */}
-      <View style={styles.inputBar}>
-        <TextInput
-          style={styles.input}
-          value={input}
-          onChangeText={setInput}
-          placeholder="Type your message..."
-          placeholderTextColor="#94A3B8"
-          multiline
-          maxLength={1000}
-        />
-        <TouchableOpacity
-          style={[styles.sendBtn, (!input.trim() || sending) && styles.sendBtnDisabled]}
-          onPress={handleSend}
-          disabled={!input.trim() || sending}
-        >
-          <Send size={18} color="#FFFFFF" />
-        </TouchableOpacity>
-      </View>
+      {/* Fixed Bottom Input Bar (hidden once resolved/closed) */}
+      {['resolved', 'closed'].includes(String(thread?.status || '').toLowerCase()) ? (
+        <View style={[styles.inputBar, { justifyContent: 'center', backgroundColor: '#ECFDF5', borderTopColor: '#A7F3D0' }]}>
+          <Text style={{ fontSize: 13, fontWeight: '600', color: '#065F46', textAlign: 'center' }}>
+            This query has been resolved. Live chat is closed.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.inputBar}>
+          <TextInput
+            style={styles.input}
+            value={input}
+            onChangeText={setInput}
+            placeholder="Type your message..."
+            placeholderTextColor="#94A3B8"
+            multiline
+            maxLength={1000}
+          />
+          <TouchableOpacity
+            style={[styles.sendBtn, (!input.trim() || sending) && styles.sendBtnDisabled]}
+            onPress={handleSend}
+            disabled={!input.trim() || sending}
+          >
+            <Send size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+      )}
     </KeyboardAvoidingView>
   );
 }

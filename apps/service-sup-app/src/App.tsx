@@ -22,6 +22,7 @@ import {
   Building2,
   CalendarCheck2,
   CheckCircle2,
+  Clock,
   FileText,
   Headphones,
   Home,
@@ -45,6 +46,7 @@ import {
   dispatchOrderApi,
   fetchLiveBookings,
   fetchLiveDailyReports,
+  fetchLiveDelayResponses,
   fetchLiveEscalations,
   fetchLiveFranchises,
   fetchLiveNotifications,
@@ -58,6 +60,7 @@ import {
   loadSession,
   markNotificationReadApi,
   registerDeviceTokenApi,
+  reviewDelayResponseApi,
   saveLocalCollection,
   savePreferences,
   saveProfileLocal,
@@ -109,6 +112,7 @@ import {
 import { LoginScreen } from './screens/LoginScreen';
 import {
   DailyReportsView,
+  DelayResponsesView,
   FranchiseSlaView,
   ProcurementStoreView,
   ProfileView,
@@ -125,6 +129,7 @@ import {
   DELAY_REASONS,
   DailyReport,
   DelayReasonCode,
+  DelayResponseItem,
   EscalationDraft,
   EscalationReport,
   EscalationSeverity,
@@ -160,6 +165,12 @@ const NAV_META: Record<
     shortLabel: 'SOS',
     subtitle: 'Extra-estimate approvals',
     icon: Headphones,
+  },
+  delayResponses: {
+    label: 'Delay Responses',
+    shortLabel: 'Delays',
+    subtitle: 'Franchise delay reviews',
+    icon: Clock,
   },
   franchises: {
     label: 'Franchise SLA',
@@ -209,6 +220,7 @@ const DRAWER_ORDER: NavTabId[] = [
   'dashboard',
   'bookings',
   'queries',
+  'delayResponses',
   'franchises',
   'services',
   'revenue',
@@ -246,6 +258,7 @@ export default function App() {
   const [dailyReports, setDailyReports] = useState<DailyReport[]>(SEED_DAILY_REPORTS);
   const [notifications, setNotifications] = useState<NotificationItem[]>(SEED_NOTIFICATIONS);
   const [services, setServices] = useState<GarageService[]>(SEED_SERVICES);
+  const [delayResponses, setDelayResponses] = useState<DelayResponseItem[]>([]);
 
   // Cross-view filters
   const [bookingFranchiseFilter, setBookingFranchiseFilter] = useState('all');
@@ -276,7 +289,7 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [session, storedPrefs, b, q, f, t, p, o, e, dr, n, s] = await Promise.all([
+      const [session, storedPrefs, b, q, f, t, p, o, e, dr, n, s, dly] = await Promise.all([
         loadSession(),
         loadPreferences(),
         loadLocalCollection<Booking[]>('bookings', SEED_BOOKINGS),
@@ -289,6 +302,7 @@ export default function App() {
         loadLocalCollection<DailyReport[]>('dailyReports', SEED_DAILY_REPORTS),
         loadLocalCollection<NotificationItem[]>('notifications', SEED_NOTIFICATIONS),
         loadLocalCollection<GarageService[]>('services', SEED_SERVICES),
+        loadLocalCollection<DelayResponseItem[]>('delayResponses', []),
       ]);
       if (!mounted) return;
       setPrefs(storedPrefs);
@@ -304,6 +318,7 @@ export default function App() {
       setDailyReports(dr);
       setNotifications(n);
       setServices(s);
+      setDelayResponses(dly);
       setBooting(false);
     })();
     return () => {
@@ -343,13 +358,16 @@ export default function App() {
   useEffect(() => {
     if (!booting) saveLocalCollection('services', services);
   }, [booting, services]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('delayResponses', delayResponses);
+  }, [booting, delayResponses]);
 
   // Live API sync (updates from MongoDB when online; keeps cached data only when offline/error)
   const syncAll = useCallback(
     async (silent = false) => {
       if (!token) return;
       if (!silent) setRefreshing(true);
-      const [bRes, qRes, fRes, tRes, svRes, pRes, oRes, eRes, dRes, nRes] = await Promise.all([
+      const [bRes, qRes, fRes, tRes, svRes, pRes, oRes, eRes, dRes, nRes, dlyRes] = await Promise.all([
         fetchLiveBookings(),
         fetchLiveQueriesFromBookings(),
         fetchLiveFranchises(),
@@ -360,6 +378,7 @@ export default function App() {
         fetchLiveEscalations(),
         fetchLiveDailyReports(),
         fetchLiveNotifications(),
+        fetchLiveDelayResponses(),
       ]);
 
       let syncedAny = false;
@@ -401,6 +420,10 @@ export default function App() {
       }
       if (nRes.success && Array.isArray(nRes.data)) {
         setNotifications(nRes.data);
+        syncedAny = true;
+      }
+      if (dlyRes.success && Array.isArray(dlyRes.data)) {
+        setDelayResponses(dlyRes.data);
         syncedAny = true;
       }
       if (!silent) {
@@ -591,10 +614,11 @@ export default function App() {
       qcReworkCount: qcRework.length,
       openQueriesCount: openQueries.length,
       pendingOrdersCount: pendingOrders.length,
+      pendingDelayReviewsCount: delayResponses.filter(d => d.reviewStatus === 'pending_review').length,
       completedRevenue: completed.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0),
       pendingRevenue: active.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0),
     };
-  }, [bookings, queries, orders]);
+  }, [bookings, queries, orders, delayResponses]);
 
   const supervisorName = profile?.displayName || 'Service Supervisor';
   const initials =
@@ -930,6 +954,37 @@ export default function App() {
     return res.success;
   };
 
+  const handleReviewDelayResponse = async (
+    id: string,
+    decision: 'approved' | 'escalated',
+    note: string,
+  ) => {
+    const res = await reviewDelayResponseApi(id, decision, note);
+    if (!res.success) {
+      showToast(res.message || 'Unable to submit review.');
+      return;
+    }
+    setDelayResponses(prev =>
+      prev.map(item =>
+        item.id === id
+          ? {
+              ...item,
+              reviewStatus: decision,
+              supervisorReviewNote: note.trim(),
+              reviewedByName: supervisorName,
+              reviewedAt: nowTimeLabel(),
+            }
+          : item,
+      ),
+    );
+    showToast(
+      decision === 'approved'
+        ? 'Delay response approved & resolved.'
+        : 'Delay response escalated to Main Admin.',
+    );
+    syncAll(true);
+  };
+
   const handleResetLocalCache = async () => {
     await clearLocalCollections();
     setBookings(SEED_BOOKINGS);
@@ -942,6 +997,7 @@ export default function App() {
     setDailyReports(SEED_DAILY_REPORTS);
     setNotifications(SEED_NOTIFICATIONS);
     setServices(SEED_SERVICES);
+    setDelayResponses([]);
     showToast('Local cache reset.');
   };
 
@@ -1126,6 +1182,7 @@ export default function App() {
   const drawerBadges: Partial<Record<NavTabId, { count: number; urgent?: boolean }>> = {
     bookings: { count: liveMetrics.overdueCount, urgent: true },
     queries: { count: liveMetrics.openQueriesCount, urgent: true },
+    delayResponses: { count: liveMetrics.pendingDelayReviewsCount, urgent: true },
     store: { count: liveMetrics.pendingOrdersCount },
   };
 
@@ -1242,6 +1299,7 @@ export default function App() {
             onOpenDelay={setDelayBookingId}
             onEscalate={setEscalationDraft}
             onOpenDailyReport={() => setDailyReportModalOpen(true)}
+            pendingDelayResponsesCount={liveMetrics.pendingDelayReviewsCount}
           />
         ) : activeTab === 'bookings' ? (
           <BookingsView
@@ -1333,6 +1391,12 @@ export default function App() {
               })
             }
             onToast={showToast}
+          />
+        ) : activeTab === 'delayResponses' ? (
+          <DelayResponsesView
+            theme={theme}
+            items={delayResponses}
+            onReview={handleReviewDelayResponse}
           />
         ) : (
           <ProfileView

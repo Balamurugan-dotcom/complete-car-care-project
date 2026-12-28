@@ -3861,8 +3861,8 @@ export function AdminPortal() {
       {/* 8. AUDIT LOGS */}
       {path === '/admin/live-chat' && (
         <LiveChatInboxPanel
-          token={localStorage.getItem('cccp_token') || localStorage.getItem('token') || ''}
-          realtime={typeof adminRealtime !== 'undefined' ? adminRealtime : null}
+          token={localStorage.getItem('fic_token') || localStorage.getItem('cccp_token') || localStorage.getItem('token') || ''}
+          realtime={typeof portalRealtime !== 'undefined' ? portalRealtime : null}
         />
       )}
       {path === '/admin/audit-logs' && (

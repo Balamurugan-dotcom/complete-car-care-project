@@ -13,6 +13,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Download,
   Edit3,
@@ -47,6 +48,8 @@ import {
   AppPreferences,
   Booking,
   DailyReport,
+  DelayResponseItem,
+  DelayResponseReviewStatus,
   EscalationDraft,
   EscalationReport,
   FranchiseSLA,
@@ -2002,6 +2005,7 @@ export const ProfileView: React.FC<{
             <Text style={[styles.sectionTitle, { color: theme.text }]}>{profile.displayName}</Text>
             <Text style={[styles.itemMeta, { color: theme.textMuted }]}>{profile.email}</Text>
             <Text style={[styles.itemCode, { color: theme.brandEnd }]}>
+              {profile.userCode ? `ID: ${profile.userCode} · ` : ''}
               {profile.role === 'admin' ? 'Main Admin' : 'Service Supervisor'} · {profile.cluster}
             </Text>
           </View>
@@ -2138,6 +2142,255 @@ export const ProfileView: React.FC<{
           <Text style={styles.signOutText}>Sign Out</Text>
         </TouchableOpacity>
       </View>
+
+      <Text style={[styles.itemMeta, { color: theme.textSubtle, textAlign: 'center', marginTop: 4 }]}>
+        © Copyright reserved to Forge India Connect Pvt. Ltd.
+      </Text>
+    </View>
+  );
+};
+
+/* ============================================================================
+ * 10. DELAY RESPONSES REVIEW VIEW
+ * ============================================================================ */
+export const DelayResponsesView: React.FC<{
+  theme: ThemeTokens;
+  items: DelayResponseItem[];
+  onReview: (id: string, decision: 'approved' | 'escalated', note: string) => Promise<void>;
+}> = ({ theme, items, onReview }) => {
+  const [filter, setFilter] = useState<'all' | DelayResponseReviewStatus>('all');
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    const c = { pending_review: 0, awaiting_reply: 0, approved: 0, escalated: 0 };
+    items.forEach(item => {
+      if (item.reviewStatus in c) c[item.reviewStatus] += 1;
+    });
+    return c;
+  }, [items]);
+
+  const visible = useMemo(
+    () => items.filter(item => filter === 'all' || item.reviewStatus === filter),
+    [items, filter],
+  );
+
+  const statusMeta = (status: DelayResponseReviewStatus) => {
+    if (status === 'approved') {
+      return { label: 'Approved', bg: theme.isDark ? 'rgba(16,185,129,0.2)' : '#ECFDF5', fg: '#059669' };
+    }
+    if (status === 'escalated') {
+      return { label: 'Escalated', bg: theme.isDark ? 'rgba(225,29,72,0.2)' : '#FFF1F2', fg: '#BE123C' };
+    }
+    if (status === 'pending_review') {
+      return { label: 'Pending Review', bg: theme.isDark ? 'rgba(245,158,11,0.2)' : '#FFFBEB', fg: '#B45309' };
+    }
+    return { label: 'Awaiting Reply', bg: theme.surfaceAlt, fg: theme.textMuted };
+  };
+
+  const handleAction = async (id: string, decision: 'approved' | 'escalated') => {
+    setSubmittingId(id);
+    try {
+      await onReview(id, decision, notes[id] || '');
+      setNotes(prev => ({ ...prev, [id]: '' }));
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  return (
+    <View style={styles.sectionStack}>
+      <View>
+        <Text style={[styles.viewHeading, { color: theme.text }]}>Delay Responses</Text>
+        <Text style={[styles.panelSub, { color: theme.textMuted }]}>
+          Review delay explanations and revised ETAs submitted by partner garages
+        </Text>
+      </View>
+
+      {/* KPI Row */}
+      <View style={styles.fourGrid}>
+        {[
+          { label: 'Pending', val: counts.pending_review, color: '#D97706' },
+          { label: 'Awaiting', val: counts.awaiting_reply, color: theme.textMuted },
+          { label: 'Approved', val: counts.approved, color: '#059669' },
+          { label: 'Escalated', val: counts.escalated, color: '#BE123C' },
+        ].map(k => (
+          <View
+            key={k.label}
+            style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <Text style={[styles.miniKpiVal, { color: k.color }]}>{k.val}</Text>
+            <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>{k.label}</Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Filter Chips */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hChips}>
+        {[
+          { id: 'all' as const, label: `All (${items.length})` },
+          { id: 'pending_review' as const, label: `Pending Review (${counts.pending_review})` },
+          { id: 'awaiting_reply' as const, label: `Awaiting Reply (${counts.awaiting_reply})` },
+          { id: 'approved' as const, label: `Approved (${counts.approved})` },
+          { id: 'escalated' as const, label: `Escalated (${counts.escalated})` },
+        ].map(chip => {
+          const active = filter === chip.id;
+          return (
+            <TouchableOpacity
+              key={chip.id}
+              onPress={() => setFilter(chip.id)}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: active ? theme.brandEnd : theme.surface,
+                  borderColor: active ? theme.brandEnd : theme.border,
+                },
+              ]}
+            >
+              <Text style={[styles.chipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>
+                {chip.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      {visible.length === 0 ? (
+        <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border, alignItems: 'center', paddingVertical: 24 }]}>
+          <Clock size={24} color={theme.textSubtle} strokeWidth={1.75} />
+          <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
+            No delay responses in this filter yet.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.listGap}>
+          {visible.map(item => {
+            const meta = statusMeta(item.reviewStatus);
+            const busy = submittingId === item.id;
+            const canReview = item.reviewStatus === 'pending_review' || item.reviewStatus === 'awaiting_reply';
+            return (
+              <View
+                key={item.id}
+                style={[
+                  styles.card,
+                  { backgroundColor: theme.surface, borderColor: theme.border, shadowColor: theme.shadow },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.itemCode, { color: theme.brandEnd }]}>
+                    {item.reportCode}{item.bookingCode ? ` · ${item.bookingCode}` : ''}
+                  </Text>
+                  <View style={[styles.statusTag, { backgroundColor: meta.bg }]}>
+                    <Text style={[styles.statusTagText, { color: meta.fg }]}>{meta.label}</Text>
+                  </View>
+                </View>
+
+                <Text style={[styles.itemTitle, { color: theme.text }]}>{item.targetLabel}</Text>
+                <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
+                  {item.issueCategory} · {item.franchiseReplyAt || item.createdAt || 'Recently'}
+                </Text>
+
+                {item.description ? (
+                  <View style={[styles.noteBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                    <Text style={[styles.itemMeta, { color: theme.textSubtle, fontWeight: '700' }]}>Details</Text>
+                    <Text style={[styles.noteText, { color: theme.text }]}>{item.description}</Text>
+                  </View>
+                ) : null}
+
+                {(item.delayReason || item.delayEta) ? (
+                  <View
+                    style={[
+                      styles.noteBox,
+                      {
+                        backgroundColor: theme.isDark ? 'rgba(245,158,11,0.12)' : '#FFFBEB',
+                        borderColor: theme.isDark ? 'rgba(245,158,11,0.3)' : '#FDE68A',
+                      },
+                    ]}
+                  >
+                    {item.delayReason ? (
+                      <Text style={[styles.noteText, { color: theme.text }]}>
+                        <Text style={{ fontWeight: '700' }}>Reason: </Text>{item.delayReason}
+                      </Text>
+                    ) : null}
+                    {item.delayEta ? (
+                      <Text style={[styles.noteText, { color: theme.text }]}>
+                        <Text style={{ fontWeight: '700' }}>Revised ETA: </Text>{item.delayEta}
+                      </Text>
+                    ) : null}
+                    {item.repliedByName ? (
+                      <Text style={[styles.itemMeta, { color: theme.textMuted }]}>
+                        Replied by {item.repliedByName}{item.repliedByCode ? ` (${item.repliedByCode})` : ''}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
+
+                {item.supervisorReviewNote ? (
+                  <View style={[styles.noteBox, { backgroundColor: theme.brandSoft, borderColor: theme.brandBorder }]}>
+                    <Text style={[styles.itemMeta, { color: theme.brandEnd, fontWeight: '700' }]}>
+                      Review Note {item.reviewedByName ? `· ${item.reviewedByName}` : ''}
+                    </Text>
+                    <Text style={[styles.noteText, { color: theme.text }]}>{item.supervisorReviewNote}</Text>
+                  </View>
+                ) : null}
+
+                {canReview && item.fromApi ? (
+                  <View style={{ gap: 8, marginTop: 2 }}>
+                    <TextInput
+                      value={notes[item.id] || ''}
+                      onChangeText={txt => setNotes(prev => ({ ...prev, [item.id]: txt }))}
+                      placeholder="Optional supervisor remark..."
+                      placeholderTextColor={theme.textSubtle}
+                      style={[
+                        styles.textInput,
+                        { backgroundColor: theme.inputBg, borderColor: theme.borderStrong, color: theme.text },
+                      ]}
+                    />
+                    <View style={styles.twoCol}>
+                      <TouchableOpacity
+                        disabled={busy}
+                        onPress={() => handleAction(item.id, 'approved')}
+                        style={[
+                          styles.cardBtn,
+                          {
+                            height: 36,
+                            backgroundColor: '#059669',
+                            borderColor: '#059669',
+                            opacity: busy ? 0.65 : 1,
+                          },
+                        ]}
+                      >
+                        <CheckCircle2 size={14} color="#FFFFFF" strokeWidth={1.75} />
+                        <Text style={[styles.cardBtnText, { color: '#FFFFFF' }]}>
+                          {busy ? 'Saving...' : 'Approve & Resolve'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        disabled={busy}
+                        onPress={() => handleAction(item.id, 'escalated')}
+                        style={[
+                          styles.cardBtn,
+                          {
+                            height: 36,
+                            backgroundColor: '#FFF1F2',
+                            borderColor: '#FECDD3',
+                            opacity: busy ? 0.65 : 1,
+                          },
+                        ]}
+                      >
+                        <ShieldAlert size={14} color="#BE123C" strokeWidth={1.75} />
+                        <Text style={[styles.cardBtnText, { color: '#BE123C' }]}>
+                          Escalate to Admin
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 };

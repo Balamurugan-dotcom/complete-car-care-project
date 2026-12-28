@@ -269,8 +269,8 @@ export function normalizeTechnician(u) {
   return {
     id: u._id,
     _id: u._id,
-    code: u.employeeCode || u.techCode || '',
-    name: u.name || 'Technician',
+    code: u.userCode || u.employeeCode || u.techCode || '',
+    name: String(u.name || u.fullName || u.displayName || '').trim() || 'Technician',
     phone: u.phone || '',
     email: u.email || '',
     skills: Array.isArray(u.skills) && u.skills.length ? u.skills.join(', ') : (u.specialization || u.designation || 'General Maintenance'),
@@ -316,7 +316,11 @@ export function normalizeNotification(n) {
     desc: n.body || n.message || '',
     time: timeLabel,
     read: Boolean(n.isRead ?? n.read),
-    target: (n.actionPath || '').toLowerCase().includes('emg') || (n.title || '').toLowerCase().includes('emergency')
+    target: (n.actionPath || '').toLowerCase().includes('notification') ||
+      (n.title || '').toLowerCase().includes('delay') ||
+      (n.subCategory || '').toLowerCase().includes('delay')
+      ? 'Notifications'
+      : (n.actionPath || '').toLowerCase().includes('emg') || (n.title || '').toLowerCase().includes('emergency')
       ? 'EmergencyBookings'
       : (n.title || '').toLowerCase().includes('order') || (n.title || '').toLowerCase().includes('stock')
       ? 'Inventory'
@@ -330,6 +334,7 @@ export function buildMobileUser(user, franchise, token) {
   return {
     id: user?._id || user?.id || '',
     _id: user?._id || user?.id || '',
+    userCode: user?.userCode || user?.employeeCode || '',
     name: user?.name || '',
     email: user?.email || '',
     phone: user?.phone || '',
@@ -424,9 +429,19 @@ export async function assignTechnicianApi(bookingId, technicianId) {
 
 // Technicians
 export async function fetchTechniciansApi() {
-  const raw = await apiRequest('/admin/staff');
-  return unwrapArray(raw)
-    .filter((u) => u.role === 'technician')
+  try {
+    const raw = await apiRequest('/admin/staff');
+    const list = unwrapArray(raw, 'staff')
+      .filter((u) => !u.role || u.role === 'technician')
+      .map(normalizeTechnician);
+    if (list.length > 0) return list;
+  } catch {
+    // fall through to dashboard staff fallback
+  }
+  const dash = await apiRequest('/franchise/dashboard');
+  const dashStaff = unwrapArray(dash, 'staff');
+  return dashStaff
+    .filter((u) => !u.role || u.role === 'technician')
     .map(normalizeTechnician);
 }
 
@@ -515,4 +530,21 @@ export async function markNotificationReadApi(id) {
 
 export async function markAllNotificationsReadApi() {
   return apiRequest('/notifications/read-all', { method: 'PATCH' });
+}
+
+export async function submitDelayReplyApi(franchiseId, { reason, eta, bookingCode, reportId }) {
+  const cleanReason = String(reason || '').trim();
+  const cleanEta = String(eta || '').trim();
+  const cleanBookingCode = String(bookingCode || '').trim();
+  return apiRequest(`/admin/franchises/${franchiseId}/delay-reply`, {
+    method: 'POST',
+    body: {
+      reason: cleanReason,
+      eta: cleanEta,
+      estimatedCompletion: cleanEta,
+      bookingCode: cleanBookingCode || undefined,
+      bookingId: cleanBookingCode || undefined,
+      reportId: reportId || undefined,
+    },
+  });
 }

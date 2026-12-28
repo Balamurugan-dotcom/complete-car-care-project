@@ -470,7 +470,7 @@ export async function loginSupervisor(
       phone: u?.phone || existingProfile?.phone || SEED_PROFILE.phone,
       role: u?.role || 'insurance_sup',
       hubName: u?.assignedZone || u?.hubName || existingProfile?.hubName || SEED_PROFILE.hubName,
-      employeeCode: u?.employeeCode || existingProfile?.employeeCode || SEED_PROFILE.employeeCode,
+      employeeCode: u?.userCode || u?.employeeCode || existingProfile?.employeeCode || SEED_PROFILE.employeeCode,
       preferredPartners: Array.isArray(u?.preferredPartners)
         ? u.preferredPartners
         : existingProfile?.preferredPartners || SEED_PROFILE.preferredPartners,

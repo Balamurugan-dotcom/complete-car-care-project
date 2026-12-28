@@ -43,6 +43,7 @@ const NAV_BASE = [
   { label: 'Bookings', path: '/service-sup/bookings', icon: Clock, section: 'Daily Work', badgeKey: 'overdue', badgeTone: 'danger' },
   { label: 'Roadside Help', path: '/service-sup/emergencies', icon: AlertTriangle, section: 'Daily Work', badgeKey: 'emergencies', badgeTone: 'danger' },
   { label: 'Customer Help', path: '/service-sup/queries', icon: MessageSquare, section: 'Daily Work', badgeKey: 'queries', badgeTone: 'warning' },
+  { label: 'Delay Responses', path: '/service-sup/delay-responses', icon: ClipboardList, section: 'Daily Work', badgeKey: 'delayResponses', badgeTone: 'warning' },
   { label: 'Live Chat', path: '/service-sup/live-chat', icon: MessageSquare, section: 'Daily Work' },
   { label: 'Service Center', path: '/service-sup/service-centers', icon: Building2, section: 'Quality & Garages' },
   { label: 'Garage Speed', path: '/service-sup/franchises', icon: Building2, section: 'Quality & Garages' },
@@ -60,6 +61,7 @@ const PAGE_SUBTITLES = {
   '/service-sup/bookings': 'Track garage visits, doorstep services, delays, and customer approvals.',
   '/service-sup/emergencies': 'Respond to live roadside breakdown calls and send nearby help.',
   '/service-sup/queries': 'Answer customer questions and resolve delivery issues quickly.',
+  '/service-sup/delay-responses': 'View and review delay explanations and revised ETAs submitted by partner garages.',
   '/service-sup/live-chat': 'Real-time customer support chat synced with the Customer App.',
   '/service-sup/franchises': 'Review partner garage speed, completed jobs, and on-time performance.',
   '/service-sup/scorecard': 'Check technician job completion, quality ratings, and rework count.',
@@ -111,7 +113,12 @@ export function ServiceSupPortal() {
   const [handoverSaved, setHandoverSaved] = useState(false);
 
   const [delayDrawer, setDelayDrawer] = useState(null);
+  const [delayResponses, setDelayResponses] = useState([]);
+  const [delayFilter, setDelayFilter] = useState('all');
+  const [reviewNotes, setReviewNotes] = useState({});
+  const [reviewingId, setReviewingId] = useState(null);
   const [liveQueries, setLiveQueries] = useState([]);
+  const [liveChatTab, setLiveChatTab] = useState('queries');
   const [queryStatuses, setQueryStatuses] = useState(() => {
     try {
       const saved = localStorage.getItem('cccp_sup_query_statuses');
@@ -120,19 +127,137 @@ export function ServiceSupPortal() {
       return {};
     }
   });
-  const updateQueryStatus = (id, nextStatus) => {
+  const isRawObjectId = (val) => /^[a-f0-9]{24}$/i.test(String(val || '').trim());
+  const formatRefCode = (val, fallback = 'Booking') => {
+    const s = String(val || '').trim();
+    if (!s || isRawObjectId(s)) return fallback;
+    return s;
+  };
+  const getQueryMessages = (q) => {
+    const list = Array.isArray(q?.customerQuery?.messages) ? q.customerQuery.messages : [];
+    if (list.length > 0) return list;
+    const synthetic = [];
+    const initialMsg = q?.customerQuery?.message || q?.customerQuery?.queryText;
+    if (initialMsg) {
+      synthetic.push({
+        senderRole: 'customer',
+        senderName: q?.customerName || q?.customerId?.name || 'Customer',
+        senderUserCode: q?.customerUserCode || q?.customerId?.userCode || '',
+        text: initialMsg,
+        createdAt: q?.customerQuery?.raisedAt || q?.createdAt || null,
+      });
+    }
+    if (q?.customerQuery?.supervisorReply) {
+      synthetic.push({
+        senderRole: 'service_sup',
+        senderName: 'Service Supervisor',
+        senderUserCode: '',
+        text: q.customerQuery.supervisorReply,
+        createdAt: q?.customerQuery?.repliedAt || null,
+      });
+    }
+    return synthetic;
+  };
+  const updateQueryStatus = async (id, nextStatus) => {
     setQueryStatuses((prev) => {
       const updated = { ...prev, [id]: nextStatus };
       try { localStorage.setItem('cccp_sup_query_statuses', JSON.stringify(updated)); } catch {}
       return updated;
     });
-    if (nextStatus === 'resolved') {
-      api.patch(`/bookings/${id}/delay-update`, { resolveQuery: true }).catch(() => {});
+    setLiveQueries((prev) =>
+      prev.map((q) =>
+        q._id === id
+          ? {
+              ...q,
+              customerQuery: {
+                ...(q.customerQuery || {}),
+                status: nextStatus,
+                hasOpenQuery: nextStatus !== 'resolved',
+              },
+            }
+          : q
+      )
+    );
+    setActiveChatQuery((prev) =>
+      prev && prev._id === id
+        ? {
+            ...prev,
+            customerQuery: {
+              ...(prev.customerQuery || {}),
+              status: nextStatus,
+              hasOpenQuery: nextStatus !== 'resolved',
+            },
+          }
+        : prev
+    );
+    try {
+      await api.patch(`/bookings/${id}/delay-update`, {
+        status: nextStatus,
+        resolveQuery: nextStatus === 'resolved',
+      });
+    } catch {
+      // keep optimistic UI, will resync on next refresh
     }
   };
   const [activeChatQuery, setActiveChatQuery] = useState(null);
   const [chatReplyText, setChatReplyText] = useState('');
   const [chatSending, setChatSending] = useState(false);
+
+  const sendBookingQueryReply = async (target, rawText) => {
+    const reply = String(rawText || '').trim();
+    if (!target?._id || !reply) return;
+    setChatSending(true);
+    let myCode = '';
+    let myName = 'Service Supervisor';
+    try {
+      const u = JSON.parse(localStorage.getItem('fic_user') || 'null');
+      if (u?.userCode) myCode = u.userCode;
+      if (u?.name) myName = u.name;
+    } catch {}
+    const optimisticMsg = {
+      senderRole: 'service_sup',
+      senderName: myName,
+      senderUserCode: myCode,
+      text: reply,
+      createdAt: new Date().toISOString(),
+    };
+    const applyUpdate = (item, serverQuery) => {
+      const nextQuery = serverQuery
+        ? { ...(item.customerQuery || {}), ...serverQuery }
+        : {
+            ...(item.customerQuery || {}),
+            supervisorReply: reply,
+            status: 'pending',
+            hasOpenQuery: true,
+            messages: [...getQueryMessages(item), optimisticMsg],
+          };
+      return { ...item, customerQuery: nextQuery };
+    };
+    setActiveChatQuery((prev) => (prev && prev._id === target._id ? applyUpdate(prev) : applyUpdate(target)));
+    setLiveQueries((prev) => prev.map((q) => (q._id === target._id ? applyUpdate(q) : q)));
+    setQueryStatuses((prev) => {
+      const updated = { ...prev, [target._id]: 'pending' };
+      try { localStorage.setItem('cccp_sup_query_statuses', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+    setChatReplyText('');
+    try {
+      const res = await api.patch(`/bookings/${target._id}/delay-update`, {
+        supervisorReply: reply,
+        status: 'pending',
+        resolveQuery: false,
+      });
+      const updatedQuery = res?.data?.customerQuery || res?.data?.booking?.customerQuery || null;
+      if (updatedQuery) {
+        setActiveChatQuery((prev) => (prev && prev._id === target._id ? applyUpdate(prev, updatedQuery) : prev));
+        setLiveQueries((prev) => prev.map((q) => (q._id === target._id ? applyUpdate(q, updatedQuery) : q)));
+      }
+    } catch {
+      notify('Could not send reply right now. Please try again.');
+    } finally {
+      setChatSending(false);
+    }
+  };
 
   useEffect(() => {
     api.get('/bookings/open-queries')
@@ -159,8 +284,9 @@ export function ServiceSupPortal() {
 
   const loadData = async () => {
     try {
-      const [b, emg, r, dr, rev, s, o, p] = await Promise.all([
+      const [b, oq, emg, r, dr, rev, s, o, p] = await Promise.all([
         api.get('/bookings'),
+        api.get('/bookings/open-queries').catch(() => ({ data: [] })),
         api.get('/emergency-bookings').catch(() => ({ data: [] })),
         api.get('/reports').catch(() => ({ data: [] })),
         api.get('/service-sup/daily-reports').catch(() => ({ data: [] })),
@@ -171,6 +297,14 @@ export function ServiceSupPortal() {
       ]);
       const loadedBookings = Array.isArray(b.data) ? b.data : b.data?.bookings || [];
       setBookings(loadedBookings);
+      if (Array.isArray(oq?.data)) {
+        setLiveQueries(oq.data);
+        setActiveChatQuery((prev) => {
+          if (!prev) return prev;
+          const fresh = oq.data.find((q) => String(q._id) === String(prev._id));
+          return fresh || prev;
+        });
+      }
       setEmergencies(Array.isArray(emg.data) ? emg.data : []);
       const extractedEstimates =
         b.data?.estimates ||
@@ -193,6 +327,12 @@ export function ServiceSupPortal() {
       try {
         const frRes = await api.get('/admin/franchises');
         if (Array.isArray(frRes?.data)) setFranchises(frRes.data);
+      } catch {
+        // ignore
+      }
+      try {
+        const dRes = await api.get('/admin/delay-responses');
+        if (Array.isArray(dRes?.data)) setDelayResponses(dRes.data);
       } catch {
         // ignore
       }
@@ -285,18 +425,39 @@ export function ServiceSupPortal() {
   const openQueries = bookings.filter((b) => b.customerQuery?.hasOpenQuery);
   const activeEmergencies = emergencies.filter((e) => !['Completed', 'Rejected', 'resolved', 'cancelled'].includes(e.status));
 
+  const pendingDelayReviews = delayResponses.filter((d) => d.reviewStatus === 'pending_review');
+
   const navItems = useMemo(() => {
     const counts = {
       overdue: overdueList.length,
       pendingGarages: franchises.filter((f) => f.kycStatus === 'pending').length,
       emergencies: activeEmergencies.length,
       queries: liveQueries.filter((q) => (queryStatuses[q._id] || q.customerQuery?.status || (q.customerQuery?.hasOpenQuery ? 'new' : 'resolved')) === 'new').length,
+      delayResponses: pendingDelayReviews.length,
     };
     return NAV_BASE.map((item) => ({
       ...item,
       badge: item.badgeKey ? counts[item.badgeKey] : 0,
     }));
-  }, [overdueList.length, activeEmergencies.length, openQueries.length, franchises]);
+  }, [overdueList.length, activeEmergencies.length, openQueries.length, franchises, liveQueries, queryStatuses, pendingDelayReviews.length]);
+
+  const handleReviewDelayResponse = async (id, decision) => {
+    setReviewingId(id);
+    try {
+      const note = String(reviewNotes[id] || '').trim();
+      const res = await api.patch(`/admin/delay-responses/${id}/review`, { decision, note });
+      if (res?.data?.report) {
+        setDelayResponses((prev) => prev.map((item) => (item._id === id ? { ...item, ...res.data.report } : item)));
+      }
+      setReviewNotes((prev) => ({ ...prev, [id]: '' }));
+      notify(decision === 'approved' ? 'Delay response approved & resolved.' : 'Delay response escalated to Main Admin.');
+      loadData();
+    } catch (err) {
+      notify(err?.message || 'Unable to save review decision.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
 
   const handleSaveDelay = async (e) => {
     e.preventDefault();
@@ -587,6 +748,20 @@ export function ServiceSupPortal() {
                     </div>
                     <span className={`font-sans text-sm font-bold tabular-nums ${openQueries.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
                       {openQueries.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/service-sup/delay-responses')}
+                    className="w-full px-4 py-3.5 text-left hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900">Delay Responses</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Franchise delay replies awaiting review</div>
+                    </div>
+                    <span className={`font-sans text-sm font-bold tabular-nums ${pendingDelayReviews.length > 0 ? 'text-indigo-700' : 'text-slate-400'}`}>
+                      {pendingDelayReviews.length}
                     </span>
                   </button>
                 </div>
@@ -908,155 +1083,409 @@ export function ServiceSupPortal() {
         </div>
       )}
 
-      {/* 2B. CUSTOMER DELAY QUERIES */}
+      {/* 2A-2. FRANCHISE DELAY RESPONSES & REVIEW */}
+      {path === '/service-sup/delay-responses' && (() => {
+        const pendingCount = delayResponses.filter((d) => d.reviewStatus === 'pending_review').length;
+        const awaitingCount = delayResponses.filter((d) => d.reviewStatus === 'awaiting_reply').length;
+        const approvedCount = delayResponses.filter((d) => d.reviewStatus === 'approved').length;
+        const escalatedCount = delayResponses.filter((d) => d.reviewStatus === 'escalated').length;
+        const visible = delayResponses.filter((d) => delayFilter === 'all' || d.reviewStatus === delayFilter);
+        const statusBadgeMap = {
+          pending_review: { label: 'Pending Review', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
+          awaiting_reply: { label: 'Awaiting Reply', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+          approved: { label: 'Approved', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+          escalated: { label: 'Escalated', cls: 'bg-rose-100 text-rose-800 border-rose-200' },
+        };
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white rounded-xl border border-amber-200 p-4 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">Pending Review</p>
+                <p className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">{pendingCount}</p>
+              </div>
+              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Awaiting Reply</p>
+                <p className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">{awaitingCount}</p>
+              </div>
+              <div className="bg-white rounded-xl border border-emerald-200 p-4 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Approved</p>
+                <p className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">{approvedCount}</p>
+              </div>
+              <div className="bg-white rounded-xl border border-rose-200 p-4 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Escalated</p>
+                <p className="text-2xl font-extrabold text-slate-900 tabular-nums mt-0.5">{escalatedCount}</p>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-bold text-base text-slate-900">Franchise Delay Responses ({visible.length})</h2>
+                  <p className="text-xs text-slate-500">Review delay explanations and revised ETAs submitted by partner garages.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'pending_review', label: 'Pending Review' },
+                      { id: 'awaiting_reply', label: 'Awaiting Reply' },
+                      { id: 'approved', label: 'Approved' },
+                      { id: 'escalated', label: 'Escalated' },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setDelayFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition ${
+                          delayFilter === f.id ? 'bg-[#0F294A] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadData}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <RefreshCw size={13} strokeWidth={1.75} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              {visible.length === 0 ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  No delay responses found for the selected filter.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {visible.map((d) => {
+                    const meta = statusBadgeMap[d.reviewStatus] || statusBadgeMap.awaiting_reply;
+                    const hasReply = Boolean(d.delayReason || d.delayEta);
+                    const replyOwner = d.repliedByName || d.repliedBy?.name || 'Franchise Owner';
+                    const replyCode = d.repliedByCode || d.repliedBy?.userCode || '';
+                    return (
+                      <div key={d._id} className="p-5 space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-slate-100 text-[#0F294A] font-mono text-[11px] font-bold">
+                                {d.reportCode}
+                              </span>
+                              {d.bookingCode && (
+                                <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[11px] font-bold">
+                                  {d.bookingCode}
+                                </span>
+                              )}
+                              <span className="font-bold text-sm text-slate-900">{d.targetLabel || 'Franchise Garage'}</span>
+                              {replyCode && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-mono text-[10px] font-bold">
+                                  {replyCode}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              {d.issueCategory} • Updated {new Date(d.franchiseReplyAt || d.updatedAt || d.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          </div>
+                          <span className={`px-2.5 py-1 rounded-full border text-[11px] font-bold shrink-0 ${meta.cls}`}>
+                            {meta.label}
+                          </span>
+                        </div>
+
+                        {d.issueCategory === 'Delay Warning' && d.description && (
+                          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                            <span className="font-bold text-slate-800">Warning Sent: </span>
+                            {d.description}
+                          </div>
+                        )}
+
+                        {hasReply ? (
+                          <div className="grid sm:grid-cols-2 gap-3 bg-amber-50/60 border border-amber-200 rounded-xl p-3.5 text-xs">
+                            <div>
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-0.5">
+                                Reason for Delay ({replyOwner})
+                              </p>
+                              <p className="text-slate-900 font-medium break-words">{d.delayReason || '—'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-0.5">
+                                Estimated Completion Time (ETA)
+                              </p>
+                              <p className="text-slate-900 font-bold">{d.delayEta || '—'}</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500 italic">Waiting for the franchise owner to submit a delay explanation and ETA.</p>
+                        )}
+
+                        {d.supervisorReviewNote && (
+                          <div className={`p-3 rounded-lg border text-xs ${
+                            d.reviewStatus === 'escalated'
+                              ? 'bg-rose-50 border-rose-200 text-rose-900'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          }`}>
+                            <span className="font-bold">{d.reviewedByName || 'Service Supervisor'} Review: </span>
+                            {d.supervisorReviewNote}
+                          </div>
+                        )}
+
+                        {hasReply && d.reviewStatus === 'pending_review' && (
+                          <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-2">
+                            <input
+                              type="text"
+                              value={reviewNotes[d._id] || ''}
+                              onChange={(e) => setReviewNotes((prev) => ({ ...prev, [d._id]: e.target.value }))}
+                              placeholder="Add review remark for the garage owner (optional)..."
+                              className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#0F294A]"
+                            />
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={reviewingId === d._id}
+                                onClick={() => handleReviewDelayResponse(d._id, 'approved')}
+                                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                              >
+                                <CheckCircle2 size={13} strokeWidth={1.75} />
+                                <span>Approve &amp; Resolve</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={reviewingId === d._id}
+                                onClick={() => handleReviewDelayResponse(d._id, 'escalated')}
+                                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                              >
+                                <AlertTriangle size={13} strokeWidth={1.75} />
+                                <span>Escalate to Admin</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 2B. CUSTOMER DELAY QUERIES & DIRECT LIVE CHAT */}
       {path === '/service-sup/live-chat' && (() => {
         const chatList = liveQueries.length > 0
           ? liveQueries
-          : bookings.filter((b) => b.customerQuery?.hasOpenQuery || b.customerQuery?.queryText || b.customerQuery?.message);
+          : bookings.filter((b) => b.customerQuery?.hasOpenQuery || b.customerQuery?.queryText || b.customerQuery?.message || (b.customerQuery?.messages || []).length > 0);
         const current = activeChatQuery || chatList[0] || null;
+        const currentMessages = current ? getQueryMessages(current) : [];
         return (
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[540px]">
-            {/* Left Sidebar: Customer Conversations List */}
-            <div className="border-r border-slate-200 flex flex-col">
-              <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                <h2 className="font-bold text-sm text-[#0F294A]">Live Chats ({chatList.length})</h2>
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Active</span>
-              </div>
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-                {chatList.length === 0 ? (
-                  <p className="text-xs text-slate-500 p-6 text-center">No customer conversations yet.</p>
-                ) : (
-                  chatList.map((q) => {
-                    const isActive = current && current._id === q._id;
-                    const qStatus = queryStatuses[q._id] || q.customerQuery?.status || (q.customerQuery?.hasOpenQuery ? 'new' : 'resolved');
-                    return (
-                      <button
-                        key={q._id}
-                        type="button"
-                        onClick={() => { setActiveChatQuery(q); setChatReplyText(''); }}
-                        className={`w-full text-left px-4 py-3.5 transition ${isActive ? 'bg-indigo-50 border-l-4 border-[#0F294A]' : 'hover:bg-slate-50'}`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-xs text-slate-900 truncate">
-                            {q.customerName || q.customerId?.name || 'Customer'}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase shrink-0 ${
-                            qStatus === 'resolved' ? 'bg-emerald-100 text-emerald-700' : qStatus === 'pending' ? 'bg-indigo-100 text-indigo-700' : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            {qStatus}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-semibold text-slate-500 truncate mt-0.5">{q.bookingCode || q._id}</p>
-                        <p className="text-xs text-slate-600 truncate mt-1">{q.customerQuery?.message || q.customerQuery?.queryText || ''}</p>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
+          <div className="space-y-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-2 inline-flex items-center gap-1 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setLiveChatTab('queries')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  liveChatTab === 'queries' ? 'bg-[#0F294A] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Booking Queries ({chatList.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveChatTab('direct')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  liveChatTab === 'direct' ? 'bg-[#0F294A] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                Direct Support Chat
+              </button>
             </div>
 
-            {/* Right Panel: WhatsApp-style Conversation Area */}
-            <div className="md:col-span-2 flex flex-col bg-slate-50">
-              {!current ? (
-                <div className="flex-1 flex items-center justify-center p-8 text-center text-sm text-slate-500">
-                  Select a customer on the left to start or resume a live chat.
-                </div>
-              ) : (
-                <>
-                  <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between">
-                    <div>
-                      <h3 className="font-bold text-sm text-[#0F294A]">
-                        {current.customerName || current.customerId?.name || 'Customer'}
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        {current.bookingCode || current._id} • {current.customerQuery?.category || 'Support Query'}
-                      </p>
-                    </div>
-                    <select
-                      value={queryStatuses[current._id] || current.customerQuery?.status || (current.customerQuery?.hasOpenQuery ? 'new' : 'resolved')}
-                      onChange={(e) => updateQueryStatus(current._id, e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
-                    >
-                      <option value="new">New</option>
-                      <option value="pending">Pending</option>
-                      <option value="resolved">Resolved</option>
-                    </select>
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                    <div className="flex justify-start">
-                      <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[80%] text-xs shadow-sm">
-                        <p className="font-bold text-slate-500 text-[10px] mb-1">
-                          {current.customerName || 'Customer'} • {current.customerQuery?.category || 'Query'}
-                        </p>
-                        <p className="text-slate-900">{current.customerQuery?.message || current.customerQuery?.queryText}</p>
-                      </div>
-                    </div>
-                    {current.customerQuery?.supervisorReply && (
-                      <div className="flex justify-end">
-                        <div className="bg-[#0F294A] text-white rounded-2xl rounded-tr-sm px-4 py-2.5 max-w-[80%] text-xs shadow-sm">
-                          <p className="font-bold text-white/70 text-[10px] mb-1">Service Supervisor (You)</p>
-                          <p>{current.customerQuery.supervisorReply}</p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="p-4 bg-white border-t border-slate-200 flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={chatReplyText}
-                      onChange={(e) => setChatReplyText(e.target.value)}
-                      placeholder="Type your reply to the customer..."
-                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#0F294A]"
-                    />
+            {liveChatTab === 'direct' ? (
+              <LiveChatInboxPanel
+                apiBase="/api/v1"
+                token={typeof localStorage !== 'undefined' ? (localStorage.getItem('fic_token') || '') : ''}
+                realtime={portalRealtime}
+              />
+            ) : (
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[540px]">
+                {/* Left Sidebar: Customer Conversations List */}
+                <div className="border-r border-slate-200 flex flex-col">
+                  <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                    <h2 className="font-bold text-sm text-[#0F294A]">Booking Chats ({chatList.length})</h2>
                     <button
                       type="button"
-                      disabled={chatSending || !chatReplyText.trim()}
-                      onClick={async () => {
-                        setChatSending(true);
-                        try {
-                          const reply = chatReplyText.trim();
-                          setActiveChatQuery((prev) => ({
-                            ...(prev || current),
-                            customerQuery: { ...((prev || current)?.customerQuery || {}), supervisorReply: reply },
-                          }));
-                          setLiveQueries((prev) =>
-                            prev.map((q) =>
-                              q._id === current._id
-                                ? { ...q, customerQuery: { ...(q.customerQuery || {}), supervisorReply: reply } }
-                                : q
-                            )
-                          );
-                          updateQueryStatus(current._id, 'pending');
-                          setChatReplyText('');
-                          await api.patch(`/bookings/${current._id}/delay-update`, {
-                            supervisorReply: reply,
-                            resolveQuery: false,
-                          }).catch(() => {});
-                        } finally {
-                          setChatSending(false);
-                        }
-                      }}
-                      className="px-5 py-2.5 rounded-xl bg-[#0F294A] hover:bg-[#1a3f6e] disabled:opacity-50 text-white text-xs font-bold"
+                      onClick={loadData}
+                      className="text-[11px] font-semibold text-[#0F294A] hover:underline cursor-pointer"
                     >
-                      {chatSending ? 'Sending...' : 'Send Reply'}
+                      Refresh
                     </button>
                   </div>
-                </>
-              )}
-            </div>
+                  <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                    {chatList.length === 0 ? (
+                      <p className="text-xs text-slate-500 p-6 text-center">No booking queries yet. Check Direct Support Chat for general messages.</p>
+                    ) : (
+                      chatList.map((q) => {
+                        const isActive = current && current._id === q._id;
+                        const qStatus = queryStatuses[q._id] || q.customerQuery?.status || (q.customerQuery?.hasOpenQuery ? 'new' : 'resolved');
+                        const qCode = q.queryCode || q.customerQuery?.queryCode || '';
+                        const bCode = formatRefCode(q.bookingCode, 'Booking');
+                        const cCode = q.customerUserCode || q.customerId?.userCode || '';
+                        const msgs = getQueryMessages(q);
+                        const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1].text : (q.customerQuery?.message || q.customerQuery?.queryText || '');
+                        return (
+                          <button
+                            key={q._id}
+                            type="button"
+                            onClick={() => { setActiveChatQuery(q); setChatReplyText(''); }}
+                            className={`w-full text-left px-4 py-3.5 transition cursor-pointer ${isActive ? 'bg-indigo-50 border-l-4 border-[#0F294A]' : 'hover:bg-slate-50'}`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-xs text-slate-900 truncate">
+                                {q.customerName || q.customerId?.name || 'Customer'}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase shrink-0 ${
+                                qStatus === 'resolved' ? 'bg-emerald-100 text-emerald-700' : qStatus === 'pending' ? 'bg-indigo-100 text-indigo-700' : 'bg-amber-100 text-amber-800'
+                              }`}>
+                                {qStatus}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              {qCode && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono font-bold text-[10px]">{qCode}</span>
+                              )}
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono font-semibold text-[10px]">{bCode}</span>
+                              {cCode && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-mono font-semibold text-[10px]">{cCode}</span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 truncate mt-1">{lastMsg}</p>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Panel: Multi-message Conversation Area */}
+                <div className="md:col-span-2 flex flex-col bg-slate-50">
+                  {!current ? (
+                    <div className="flex-1 flex items-center justify-center p-8 text-center text-sm text-slate-500">
+                      Select a customer on the left to view or reply to their booking query.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-bold text-sm text-[#0F294A]">
+                              {current.customerName || current.customerId?.name || 'Customer'}
+                            </h3>
+                            {(current.customerUserCode || current.customerId?.userCode) && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-mono font-bold text-[10px]">
+                                {current.customerUserCode || current.customerId?.userCode}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                            {(current.queryCode || current.customerQuery?.queryCode) && (
+                              <span className="font-mono font-bold text-indigo-700">{current.queryCode || current.customerQuery?.queryCode}</span>
+                            )}
+                            <span>•</span>
+                            <span className="font-mono font-semibold text-slate-700">{formatRefCode(current.bookingCode, 'Booking')}</span>
+                            <span>•</span>
+                            <span>{current.customerQuery?.category || 'Support Query'}</span>
+                          </div>
+                        </div>
+                        <select
+                          value={queryStatuses[current._id] || current.customerQuery?.status || (current.customerQuery?.hasOpenQuery ? 'new' : 'resolved')}
+                          onChange={(e) => updateQueryStatus(current._id, e.target.value)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                        >
+                          <option value="new">New</option>
+                          <option value="pending">Pending</option>
+                          <option value="resolved">Resolved</option>
+                        </select>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                        {currentMessages.length === 0 ? (
+                          <p className="text-xs text-slate-400 text-center py-8">No messages recorded yet.</p>
+                        ) : (
+                          currentMessages.map((m, idx) => {
+                            const isMine =
+                              (m.senderRole && m.senderRole !== 'customer') ||
+                              m.sender === 'supervisor' ||
+                              m.sender === 'admin';
+                            const msgTs = m.createdAt || m.sentAt;
+                            return (
+                              <div key={`${idx}-${msgTs || ''}`} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                <div className={`rounded-2xl px-4 py-2.5 max-w-[80%] text-xs shadow-sm ${
+                                  isMine
+                                    ? 'bg-[#0F294A] text-white rounded-tr-sm'
+                                    : 'bg-white border border-slate-200 text-slate-900 rounded-tl-sm'
+                                }`}>
+                                  <p className={`font-bold text-[10px] mb-1 ${isMine ? 'text-white/75' : 'text-slate-500'}`}>
+                                    {m.senderName || (isMine ? 'Support Team' : 'Customer')}
+                                    {m.senderUserCode ? ` (${m.senderUserCode})` : ''}
+                                  </p>
+                                  <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                                  {msgTs && (
+                                    <p className={`text-[9px] mt-1 ${isMine ? 'text-white/60' : 'text-slate-400'}`}>
+                                      {new Date(msgTs).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!chatSending && chatReplyText.trim()) {
+                            sendBookingQueryReply(current, chatReplyText);
+                          }
+                        }}
+                        className="p-4 bg-white border-t border-slate-200 flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={chatReplyText}
+                          onChange={(e) => setChatReplyText(e.target.value)}
+                          placeholder="Type your reply to the customer... (Press Enter to send)"
+                          className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#0F294A]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={chatSending || !chatReplyText.trim()}
+                          className="px-5 py-2.5 rounded-xl bg-[#0F294A] hover:bg-[#1a3f6e] disabled:opacity-50 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                        >
+                          <Send size={13} strokeWidth={1.75} />
+                          <span>{chatSending ? 'Sending...' : 'Send Reply'}</span>
+                        </button>
+                      </form>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}
       {path === '/service-sup/queries' && (() => {
         const mergedQueries = liveQueries.length > 0
           ? liveQueries
-          : bookings.filter((b) => b.customerQuery?.hasOpenQuery || b.customerQuery?.queryText || b.customerQuery?.message);
+          : bookings.filter((b) => b.customerQuery?.hasOpenQuery || b.customerQuery?.queryText || b.customerQuery?.message || (b.customerQuery?.messages || []).length > 0);
         const getStatus = (b) => queryStatuses[b._id] || b.customerQuery?.status || (b.customerQuery?.hasOpenQuery ? 'new' : 'resolved');
         const newCount = mergedQueries.filter((b) => getStatus(b) === 'new').length;
         const pendingCount = mergedQueries.filter((b) => getStatus(b) === 'pending').length;
         const resolvedCount = mergedQueries.filter((b) => getStatus(b) === 'resolved').length;
+        const activeMessages = activeChatQuery ? getQueryMessages(activeChatQuery) : [];
         return (
         <div className="space-y-4">
           {/* 3 Status KPI Cards */}
@@ -1085,19 +1514,34 @@ export function ServiceSupPortal() {
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base text-slate-900">Customer Queries ({mergedQueries.length})</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  api.get('/bookings/open-queries')
-                    .then((res) => { if (res?.success && Array.isArray(res.data)) setLiveQueries(res.data); })
-                    .catch(() => {});
-                }}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Refresh Queries
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-base text-slate-900">Customer Queries ({mergedQueries.length})</h2>
+                <p className="text-xs text-slate-500">All open queries across service and membership bookings.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveChatTab('direct');
+                    navigate('/service-sup/live-chat');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                >
+                  Open Direct Support Chat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    api.get('/bookings/open-queries')
+                      .then((res) => { if (res?.success && Array.isArray(res.data)) setLiveQueries(res.data); })
+                      .catch(() => {});
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Refresh Queries
+                </button>
+              </div>
             </div>
             {mergedQueries.length === 0 ? (
               <p className="text-sm text-slate-500 py-4">No customer queries raised.</p>
@@ -1105,19 +1549,37 @@ export function ServiceSupPortal() {
               <div className="space-y-3">
                 {mergedQueries.map((b, idx) => {
                   const qStatus = getStatus(b);
+                  const qCode = b.queryCode || b.customerQuery?.queryCode || '';
+                  const bCode = formatRefCode(b.bookingCode, 'Booking');
+                  const cCode = b.customerUserCode || b.customerId?.userCode || '';
+                  const msgs = getQueryMessages(b);
                   return (
                     <div key={b._id} className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                      <div className="space-y-1 flex-1">
+                      <div className="space-y-1 flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                          <span className="font-bold text-sm text-[#0F294A]">{b.bookingCode || b._id}</span>
+                          {qCode && (
+                            <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono font-bold text-[11px]">{qCode}</span>
+                          )}
+                          <span className="font-mono font-bold text-xs text-[#0F294A]">{bCode}</span>
+                          {cCode && (
+                            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-mono font-bold text-[10px]">{cCode}</span>
+                          )}
                           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[10px] uppercase">
                             {b.type || 'service'}
                           </span>
                           <span className="text-slate-600">{b.customerName || b.customerId?.name || 'Customer'} • {b.garageName || b.franchiseId?.garageName || 'CCCP Hub'}</span>
                         </div>
-                        <p className="text-slate-800 font-medium">{b.customerQuery?.category || 'Support Query'}: {b.customerQuery?.message || b.customerQuery?.queryText}</p>
-                        {b.customerQuery?.supervisorReply && <p className="text-emerald-700 font-semibold">Reply: {b.customerQuery.supervisorReply}</p>}
+                        <p className="text-slate-800 font-medium break-words">
+                          <span className="font-bold text-slate-600">{b.customerQuery?.category || 'Support Query'}:</span>{' '}
+                          {b.customerQuery?.message || b.customerQuery?.queryText || (msgs[0]?.text || '')}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                          <span>{msgs.length} {msgs.length === 1 ? 'message' : 'messages'}</span>
+                          {b.customerQuery?.supervisorReply && (
+                            <span className="text-emerald-700 font-semibold truncate max-w-md">Latest reply: {b.customerQuery.supervisorReply}</span>
+                          )}
+                        </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <select
@@ -1134,9 +1596,10 @@ export function ServiceSupPortal() {
                           onClick={() => {
                             setActiveChatQuery(b);
                             setChatReplyText('');
+                            setLiveChatTab('queries');
                             navigate('/service-sup/live-chat');
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#1a3f6e] text-white text-xs font-semibold"
+                          className="px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#1a3f6e] text-white text-xs font-semibold cursor-pointer"
                         >
                           Live Chat
                         </button>
@@ -1154,39 +1617,52 @@ export function ServiceSupPortal() {
               <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                 <div>
                   <h3 className="font-bold text-sm text-[#0F294A]">
-                    Live Chat — {activeChatQuery.customerName || activeChatQuery.customerId?.name || 'Customer'} ({activeChatQuery.bookingCode || activeChatQuery._id})
+                    Live Chat — {activeChatQuery.customerName || activeChatQuery.customerId?.name || 'Customer'} ({activeChatQuery.queryCode || activeChatQuery.customerQuery?.queryCode || formatRefCode(activeChatQuery.bookingCode, 'Booking')})
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    {activeChatQuery.customerQuery?.category || 'Support Query'} • Resumable conversation
+                    {formatRefCode(activeChatQuery.bookingCode, 'Booking')}
+                    {activeChatQuery.customerUserCode ? ` • ${activeChatQuery.customerUserCode}` : ''} • {activeChatQuery.customerQuery?.category || 'Support Query'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveChatQuery(null)}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Close Chat
                 </button>
               </div>
               <div className="space-y-2.5 max-h-60 overflow-y-auto bg-slate-50 rounded-xl p-3 border border-slate-200">
-                <div className="flex justify-start">
-                  <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 max-w-[85%] text-xs shadow-sm">
-                    <p className="font-bold text-slate-500 text-[10px] mb-0.5">
-                      CUSTOMER ISSUE ({activeChatQuery.customerQuery?.category || 'Query'})
-                    </p>
-                    <p className="text-slate-900">{activeChatQuery.customerQuery?.message || activeChatQuery.customerQuery?.queryText}</p>
-                  </div>
-                </div>
-                {activeChatQuery.customerQuery?.supervisorReply && (
-                  <div className="flex justify-end">
-                    <div className="bg-[#0F294A] text-white rounded-xl px-3.5 py-2.5 max-w-[85%] text-xs shadow-sm">
-                      <p className="font-bold text-white/70 text-[10px] mb-0.5">SERVICE SUPERVISOR</p>
-                      <p>{activeChatQuery.customerQuery.supervisorReply}</p>
+                {activeMessages.map((m, idx) => {
+                  const isMine =
+                    (m.senderRole && m.senderRole !== 'customer') ||
+                    m.sender === 'supervisor' ||
+                    m.sender === 'admin';
+                  const msgTs = m.createdAt || m.sentAt;
+                  return (
+                    <div key={`${idx}-${msgTs || ''}`} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                      <div className={`rounded-xl px-3.5 py-2.5 max-w-[85%] text-xs shadow-sm ${
+                        isMine ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-200 text-slate-900'
+                      }`}>
+                        <p className={`font-bold text-[10px] mb-0.5 ${isMine ? 'text-white/75' : 'text-slate-500'}`}>
+                          {m.senderName || (isMine ? 'Support Team' : 'Customer')}
+                          {m.senderUserCode ? ` (${m.senderUserCode})` : ''}
+                        </p>
+                        <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })}
               </div>
-              <div className="flex items-center gap-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!chatSending && chatReplyText.trim()) {
+                    sendBookingQueryReply(activeChatQuery, chatReplyText);
+                  }
+                }}
+                className="flex items-center gap-2"
+              >
                 <input
                   type="text"
                   value={chatReplyText}
@@ -1195,38 +1671,13 @@ export function ServiceSupPortal() {
                   className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:border-[#0F294A]"
                 />
                 <button
-                  type="button"
+                  type="submit"
                   disabled={chatSending || !chatReplyText.trim()}
-                  onClick={async () => {
-                    setChatSending(true);
-                    try {
-                      const reply = chatReplyText.trim();
-                      setActiveChatQuery((prev) => ({
-                        ...prev,
-                        customerQuery: { ...(prev?.customerQuery || {}), supervisorReply: reply },
-                      }));
-                      setLiveQueries((prev) =>
-                        prev.map((q) =>
-                          q._id === activeChatQuery._id
-                            ? { ...q, customerQuery: { ...(q.customerQuery || {}), supervisorReply: reply } }
-                            : q
-                        )
-                      );
-                      setQueryStatuses((prev) => ({ ...prev, [activeChatQuery._id]: 'pending' }));
-                      setChatReplyText('');
-                      await api.patch(`/bookings/${activeChatQuery._id}/delay-update`, {
-                        supervisorReply: reply,
-                        resolveQuery: false,
-                      }).catch(() => {});
-                    } finally {
-                      setChatSending(false);
-                    }
-                  }}
-                  className="px-4 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1a3f6e] disabled:opacity-50 text-white text-xs font-semibold"
+                  className="px-4 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1a3f6e] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                 >
                   {chatSending ? 'Sending...' : 'Send Reply'}
                 </button>
-              </div>
+              </form>
             </div>
           )}
         </div>

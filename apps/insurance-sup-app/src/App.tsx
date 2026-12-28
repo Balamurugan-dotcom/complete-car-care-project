@@ -3212,6 +3212,10 @@ export default function App() {
         <LogOut size={16} color="#E11D48" strokeWidth={1.75} />
         <Text style={styles.logoutText}>Sign Out</Text>
       </TouchableOpacity>
+
+      <Text style={{ fontSize: 10.5, color: theme.textSubtle, textAlign: 'center', marginTop: 8 }}>
+        © Copyright reserved to Forge India Connect Pvt. Ltd.
+      </Text>
     </View>
   );
 

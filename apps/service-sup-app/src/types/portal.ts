@@ -2,6 +2,7 @@ export type NavTabId =
   | 'dashboard'
   | 'bookings'
   | 'queries'
+  | 'delayResponses'
   | 'franchises'
   | 'services'
   | 'revenue'
@@ -25,6 +26,7 @@ export interface SupervisorProfile {
   phone: string;
   role: string;
   cluster: string;
+  userCode?: string;
 }
 
 export interface AppPreferences {
@@ -373,4 +375,33 @@ export interface EscalationDraft {
   targetName: string;
   franchiseName: string;
   relatedBookingCode?: string;
+}
+
+export type DelayResponseReviewStatus =
+  | 'awaiting_reply'
+  | 'pending_review'
+  | 'approved'
+  | 'escalated';
+
+export interface DelayResponseItem {
+  id: string;
+  reportCode: string;
+  targetLabel: string;
+  franchiseId: string;
+  bookingCode: string;
+  issueCategory: string;
+  description: string;
+  delayReason: string;
+  delayEta: string;
+  repliedByName: string;
+  repliedByCode: string;
+  franchiseReplyAt: string;
+  reviewStatus: DelayResponseReviewStatus;
+  supervisorReviewNote: string;
+  reviewedByName: string;
+  reviewedAt: string;
+  submittedByName: string;
+  submittedByCode: string;
+  createdAt: string;
+  fromApi?: boolean;
 }

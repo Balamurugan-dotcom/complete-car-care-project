@@ -235,6 +235,11 @@ export default function TechProfilePage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-extrabold text-[#0F172A]">{technician.name}</h1>
+              {(technician.userCode || (technician.id && !/^[a-f0-9]{24}$/i.test(technician.id))) && (
+                <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[#0F172A] font-mono text-xs font-bold">
+                  ID: {technician.userCode || technician.id}
+                </span>
+              )}
               <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F2] text-[#109B76] text-xs font-semibold">
                 Active
               </span>
@@ -243,7 +248,7 @@ export default function TechProfilePage() {
               </span>
             </div>
             <p className="text-sm text-slate-600 mt-1">
-              {[technician.id, technician.designation || 'Technician'].filter(Boolean).join(' • ')}
+              {[technician.userCode || technician.id, technician.designation || 'Technician'].filter(Boolean).join(' • ')}
             </p>
             <p className="text-sm text-slate-500 mt-0.5 flex items-center gap-1">
               <MapPin className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} />

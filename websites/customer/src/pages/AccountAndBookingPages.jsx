@@ -40,6 +40,8 @@ import {
   Building2,
   X,
   FileText,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { useCustomer } from '../context/CustomerContext';
 import InsuranceApplicationForm from '../components/InsuranceApplicationForm';
@@ -1146,6 +1148,7 @@ export function ProfilePage() {
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState(null);
+  const [copiedId, setCopiedId] = useState(false);
 
   const [form, setForm] = useState({
     name: customer.name || '',
@@ -1425,7 +1428,24 @@ export function ProfilePage() {
               {initials}
             </div>
             <div className="min-w-0">
-              <h1 className="text-2xl font-extrabold text-[#171717] truncate">{customer.name || 'Customer Account'}</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-extrabold text-[#171717] truncate">{customer.name || 'Customer Account'}</h1>
+                {customer.userCode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(customer.userCode);
+                      setCopiedId(true);
+                      setTimeout(() => setCopiedId(false), 1800);
+                    }}
+                    title="Copy your unique User ID"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] font-mono text-xs font-bold hover:bg-[#FEE2E2] transition cursor-pointer"
+                  >
+                    <span>ID: {customer.userCode}</span>
+                    {copiedId ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
+                  </button>
+                )}
+              </div>
               <p className="text-sm text-[#666666] mt-0.5 truncate">
                 Registered Vehicle Owner · {customer.email || '—'} {customer.phone || customer.mobile ? `· ${customer.phone || customer.mobile}` : ''}
               </p>

@@ -1122,7 +1122,12 @@ export function ServicesPage() {
               className="group cursor-pointer bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 flex flex-col"
             >
               <div className="overflow-hidden h-44">
-                <img src={srv.image} alt={srv.name} className="h-44 w-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                <img
+                  src={srv.image || '/images/service.jpg'}
+                  alt={srv.name}
+                  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = '/images/service.jpg'; }}
+                  className="h-44 w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
               </div>
               <div className="p-6 flex-1 flex flex-col">
                 <span className="text-xs font-semibold text-[#E5091B]">{srv.category}</span>

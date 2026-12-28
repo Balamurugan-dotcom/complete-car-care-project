@@ -590,6 +590,12 @@ export function CustomerProvider({ children }) {
         };
       }
       const { token, user } = payload.data;
+      if (user?.role && user.role !== 'customer') {
+        return {
+          success: false,
+          message: 'Please use a Customer account to log in here.',
+        };
+      }
       localStorage.setItem('cccp_customer_token', token);
       setAuthToken(token);
       realtimeClient.updateToken(token);

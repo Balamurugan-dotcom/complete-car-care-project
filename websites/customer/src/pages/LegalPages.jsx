@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useCustomer } from '../context/CustomerContext';
 import {
   ArrowLeft,
   ShieldCheck,
@@ -207,17 +208,19 @@ const TERMS_SECTIONS = [
 ];
 
 function LegalLayout({ activeTab, badge, title, subtitle, sections, contactEmailLabel, contactEmail }) {
+  const { customer, isAuthenticated } = useCustomer();
+  const isLoggedIn = Boolean(isAuthenticated || customer);
   return (
     <div className="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen">
       {/* Header Banner */}
       <section className="bg-[#171717] text-white border-b border-slate-800">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
           <Link
-            to="/"
+            to={isLoggedIn ? '/dashboard' : '/'}
             className="inline-flex items-center gap-2 text-xs font-medium text-slate-300 hover:text-white mb-6 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
-            Back to Home
+            {isLoggedIn ? 'Back to Dashboard' : 'Back to Home'}
           </Link>
 
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6">

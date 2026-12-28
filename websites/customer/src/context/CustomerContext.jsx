@@ -286,7 +286,7 @@ export function CustomerProvider({ children }) {
       if (!tk) return;
       try {
         const headers = { Authorization: `Bearer ${tk}` };
-        const [vehRes, bkRes, sosRes, insRes, notifRes, memRes] = await Promise.all([
+        const [vehRes, bkRes, sosRes, insRes, notifRes, memRes, memBkRes] = await Promise.all([
           fetch(`${API_BASE}/vehicles`, { headers }).then((r) => r.json()).catch(() => null),
           fetch(`${API_BASE}/bookings`, { headers }).then((r) => r.json()).catch(() => null),
           fetch(`${API_BASE}/emergency-bookings`, { headers }).then((r) => r.json()).catch(() => null),

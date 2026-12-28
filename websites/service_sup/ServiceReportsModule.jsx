@@ -264,12 +264,23 @@ export function ServiceDailyReportForm({
       </div>
 
       <div className="p-6 space-y-6">
-        {submittedNotice && (
-          <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
-            <CheckCircle2 size={16} strokeWidth={1.75} className="shrink-0" />
-            <span>Daily report submitted to Main Admin and added to the ledger below.</span>
+        {submittedNotice ? (
+          <div className="py-10 px-6 rounded-xl bg-emerald-50/70 border border-emerald-200 text-center space-y-3">
+            <CheckCircle2 size={36} strokeWidth={1.75} className="text-emerald-600 mx-auto" />
+            <h3 className="text-base font-bold text-emerald-900">Today&apos;s report submitted</h3>
+            <p className="text-xs text-emerald-800 max-w-md mx-auto">
+              Daily report submitted to Main Admin and added to the ledger below.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSubmittedNotice(false)}
+              className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F294A] hover:bg-[#1a3f6e] text-white text-xs font-bold transition"
+            >
+              Submit Another Response
+            </button>
           </div>
-        )}
+        ) : (
+        <>
         {error && (
           <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-center gap-2">
             <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0" />
@@ -571,6 +582,8 @@ export function ServiceDailyReportForm({
             </button>
           </div>
         </div>
+      </>
+        )}
       </div>
     </form>
   );

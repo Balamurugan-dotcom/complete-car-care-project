@@ -103,6 +103,10 @@ export default function MyBookingsPage() {
   const [cancelReasonType, setCancelReasonType] = useState('Change of plans');
   const [cancelReasonNote, setCancelReasonNote] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [queryModal, setQueryModal] = useState(null);
+  const [queryCategory, setQueryCategory] = useState('Service Delay');
+  const [queryMessage, setQueryMessage] = useState('');
+  const [sendingQuery, setSendingQuery] = useState(false);
 
   useEffect(() => {
     const bid = searchParams.get('bookingId');
@@ -721,12 +725,6 @@ export default function MyBookingsPage() {
                             Reschedule
                           </button>
                         )}
-                        <button
-                          onClick={() => setCancelBooking(b)}
-                          className="px-3.5 py-2 rounded-xl border border-red-200 text-xs font-semibold text-[#E5091B] hover:bg-red-50"
-                        >
-                          Cancel
-                        </button>
                       </>
                     )}
 
@@ -1040,6 +1038,17 @@ export default function MyBookingsPage() {
                         </button>
                       )}
                       <button
+                        type="button"
+                        onClick={() => {
+                          setQueryCategory('Service Delay');
+                          setQueryMessage('');
+                          setQueryModal(detailBooking);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold"
+                      >
+                        Raise Query
+                      </button>
+                      <button
                         onClick={() => handleDownloadInvoice(detailBooking)}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#E5E5E5] text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
                       >
@@ -1310,6 +1319,30 @@ export default function MyBookingsPage() {
                 />
               </div>
             </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs space-y-1">
+              <p className="font-bold text-amber-900">Refund Information</p>
+              {cancelModal.isMembershipBooking ? (
+                <p className="text-amber-800">
+                  This wash is covered by your membership (<strong>₹0 paid</strong>). No cash refund applies; cancelling releases this appointment slot.
+                </p>
+              ) : (() => {
+                const paid = Number(cancelModal.advancePaid ?? (String(cancelModal.paymentStatus || '').toUpperCase() === 'PAID' ? (cancelModal.amount || cancelModal.totalAmount || 0) : 0));
+                return paid > 0 ? (
+                  <>
+                    <p className="text-amber-800">
+                      Amount Paid: <strong>₹{paid.toLocaleString('en-IN')}</strong>
+                    </p>
+                    <p className="text-amber-800">
+                      Eligible refund will be processed to your original payment method within <strong>5–7 business days</strong> as per CCCP cancellation policy.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-amber-800">
+                    No payment has been made for this booking (<strong>₹0 paid</strong>). It will be cancelled immediately with no cancellation fee.
+                  </p>
+                );
+              })()}
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1327,9 +1360,13 @@ export default function MyBookingsPage() {
                     ? `${cancelReasonType}: ${cancelReasonNote.trim()}`
                     : cancelReasonType;
                   try {
-                    const token = localStorage.getItem('cccp_customer_token');
+                    const token =
+                      localStorage.getItem('cccp_customer_token') ||
+                      localStorage.getItem('cccp_token') ||
+                      localStorage.getItem('token') ||
+                      '';
                     const targetId = cancelModal._id || cancelModal.backendId || cancelModal.id;
-                    await fetch(`/api/v1/bookings/${targetId}/cancel`, {
+                    const res = await fetch(`/api/v1/bookings/${targetId}/cancel`, {
                       method: 'PATCH',
                       headers: {
                         'Content-Type': 'application/json',
@@ -1337,10 +1374,19 @@ export default function MyBookingsPage() {
                       },
                       body: JSON.stringify({ reason: fullReason }),
                     });
+                    const json = await res.json().catch(() => null);
+                    if (!res.ok || (json && json.success === false)) {
+                      showToast(json?.message || 'Unable to cancel booking. Please try again.');
+                      return;
+                    }
                     setDetailBooking((prev) =>
-                      prev ? { ...prev, status: 'Customer Cancelled', cancellationReason: fullReason } : prev
+                      prev ? { ...prev, status: 'Cancelled', cancellationReason: fullReason } : prev
                     );
+                    showToast(`Booking ${cancelModal.id} cancelled.`);
                     setCancelModal(null);
+                    if (typeof refreshData === 'function') await refreshData();
+                  } catch {
+                    showToast('Network error while cancelling booking.');
                   } finally {
                     setCancelling(false);
                   }
@@ -1348,6 +1394,89 @@ export default function MyBookingsPage() {
                 className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-bold disabled:opacity-50"
               >
                 {cancelling ? 'Cancelling...' : 'Confirm Cancellation'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+      {queryModal && createPortal(
+        <div className="fixed inset-0 z-[10000] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl mx-auto">
+            <h3 className="text-lg font-bold text-[#171717]">Raise Query — {queryModal.bookingCode || queryModal.id}</h3>
+            <p className="text-xs text-slate-600">
+              Send your question or delay concern directly to the CCCP Service Supervisor team.
+            </p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+                <select
+                  value={queryCategory}
+                  onChange={(e) => setQueryCategory(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                >
+                  <option value="Service Delay">Service Delay</option>
+                  <option value="Pricing / Estimate">Pricing / Estimate</option>
+                  <option value="Technician Issue">Technician Issue</option>
+                  <option value="Payment / Refund">Payment / Refund</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Message *</label>
+                <textarea
+                  rows={3}
+                  value={queryMessage}
+                  onChange={(e) => setQueryMessage(e.target.value)}
+                  placeholder="Describe your issue or question..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setQueryModal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={sendingQuery || !queryMessage.trim()}
+                onClick={async () => {
+                  setSendingQuery(true);
+                  try {
+                    const token =
+                      localStorage.getItem('cccp_customer_token') ||
+                      localStorage.getItem('cccp_token') ||
+                      localStorage.getItem('token') ||
+                      '';
+                    const targetId = queryModal._id || queryModal.backendId || queryModal.id;
+                    const res = await fetch(`/api/v1/bookings/${targetId}/customer-query`, {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                      },
+                      body: JSON.stringify({ category: queryCategory, message: queryMessage.trim() }),
+                    });
+                    const json = await res.json().catch(() => null);
+                    if (!res.ok || !json?.success) {
+                      showToast(json?.message || 'Unable to submit query.');
+                      return;
+                    }
+                    showToast('Query sent to Service Supervisor!');
+                    setQueryModal(null);
+                  } catch {
+                    showToast('Network error while submitting query.');
+                  } finally {
+                    setSendingQuery(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-bold disabled:opacity-50"
+              >
+                {sendingQuery ? 'Sending...' : 'Send Query'}
               </button>
             </div>
           </div>

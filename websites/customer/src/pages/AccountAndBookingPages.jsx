@@ -2256,6 +2256,32 @@ export function BookServicePage() {
   }, [ctrId]);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [slot, setSlot] = useState('10:00 AM - 12:00 PM');
+  const [bookedSlots, setBookedSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+
+  useEffect(() => {
+    const fId = centerId || '';
+    if (!fId || !date) {
+      setBookedSlots([]);
+      return;
+    }
+    let active = true;
+    setLoadingSlots(true);
+    fetch(`/api/v1/public/available-slots?franchiseId=${encodeURIComponent(fId)}&date=${encodeURIComponent(date)}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (active && json?.success && Array.isArray(json.data?.bookedSlots)) {
+          setBookedSlots(json.data.bookedSlots);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingSlots(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [centerId, date]);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(null);
@@ -3118,14 +3144,36 @@ export function BookServicePage() {
                   })()}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Time Slot</label>
-                  <select value={slot} onChange={(e) => setSlot(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm bg-white">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Time Slot {loadingSlots && <span className="text-[11px] font-normal text-slate-400">(Checking availability...)</span>}
+                  </label>
+                  <select
+                    value={slot}
+                    onChange={(e) => setSlot(e.target.value)}
+                    className={`w-full px-4 py-3 rounded-xl border text-sm bg-white ${
+                      bookedSlots.includes(slot) ? 'border-red-500 text-red-700' : ''
+                    }`}
+                  >
                     <option value="Any Time">Any Time (Flexible)</option>
-                    <option>09:00 AM - 11:00 AM</option>
-                    <option>10:00 AM - 12:00 PM</option>
-                    <option>02:00 PM - 04:00 PM</option>
-                    <option>04:00 PM - 06:00 PM</option>
+                    {[
+                      '09:00 AM - 11:00 AM',
+                      '10:00 AM - 12:00 PM',
+                      '02:00 PM - 04:00 PM',
+                      '04:00 PM - 06:00 PM',
+                    ].map((s) => {
+                      const isBooked = bookedSlots.includes(s);
+                      return (
+                        <option key={s} value={s} disabled={isBooked}>
+                          {isBooked ? `${s} — Already Booked` : s}
+                        </option>
+                      );
+                    })}
                   </select>
+                  {bookedSlots.includes(slot) && (
+                    <p className="text-xs text-[#E5091B] mt-1 font-medium">
+                      This slot is already booked for the selected workshop and date. Please choose another slot.
+                    </p>
+                  )}
                 </div>
               </div>
             )}

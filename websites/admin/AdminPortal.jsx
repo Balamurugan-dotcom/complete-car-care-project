@@ -2118,24 +2118,24 @@ export function AdminPortal() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600 uppercase">
                     <tr>
-                      <th className="p-3">S.No</th>
-                      <th className="p-3">Txn ID</th>
-                      <th className="p-3">Date &amp; Time</th>
-                      <th className="p-3">Direction</th>
-                      <th className="p-3">Module &amp; Ref</th>
-                      <th className="p-3">Counterparty</th>
-                      <th className="p-3">Gross</th>
-                      <th className="p-3">Royalty</th>
-                      <th className="p-3">Net</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Action</th>
+                      <th className="p-3 whitespace-nowrap">S.No</th>
+                      <th className="p-3 whitespace-nowrap">Txn ID</th>
+                      <th className="p-3 whitespace-nowrap">Date &amp; Time</th>
+                      <th className="p-3 whitespace-nowrap">Direction</th>
+                      <th className="p-3 whitespace-nowrap">Module &amp; Ref</th>
+                      <th className="p-3 whitespace-nowrap">Counterparty</th>
+                      <th className="p-3 whitespace-nowrap">Gross</th>
+                      <th className="p-3 whitespace-nowrap">Royalty</th>
+                      <th className="p-3 whitespace-nowrap">Net</th>
+                      <th className="p-3 whitespace-nowrap">Status</th>
+                      <th className="p-3 whitespace-nowrap">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {filteredEntries.map((e, idx) => (
-                      <tr key={e._id}>
-                        <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
-                        <td className="p-3 font-bold text-[#0F294A]">{e.txnCode}</td>
+                      <tr key={e._id} className="hover:bg-slate-50/70">
+                        <td className="p-3 font-sans font-extrabold text-black tabular-nums whitespace-nowrap">{idx + 1}.</td>
+                        <td className="p-3 font-bold text-[#0F294A] whitespace-nowrap font-mono text-[11px]">{e.txnCode || e.transactionCode || '—'}</td>
                         <td className="p-3 text-[11px] text-slate-600 whitespace-nowrap">
                           {e.createdAt
                             ? new Date(e.createdAt).toLocaleString('en-IN', {

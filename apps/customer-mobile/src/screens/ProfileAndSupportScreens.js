@@ -10,6 +10,7 @@ import {
   Animated,
   Modal,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import {
   ChevronLeft,
@@ -1006,7 +1007,16 @@ export function HelpSupportScreen({ onBack, onOpenLiveChat }) {
 
         <TouchableOpacity
           style={styles.secondaryBtn}
-          onPress={() => setAlertState({ visible: true, title: 'Call Support', message: 'Dialing 1800-123-CCCP...' })}
+          onPress={() => {
+            const supPhone = '9000000003';
+            Linking.openURL(`tel:${supPhone}`).catch(() =>
+              setAlertState({
+                visible: true,
+                title: 'Call Service Supervisor',
+                message: `Please dial ${supPhone} from your phone.`,
+              })
+            );
+          }}
         >
           <Phone size={18} color={COLORS.navy} strokeWidth={1.75} />
           <Text style={styles.secondaryBtnText}>Call Us</Text>

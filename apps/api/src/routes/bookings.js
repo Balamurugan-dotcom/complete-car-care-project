@@ -487,6 +487,7 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
     const fr = booking.franchiseId ? await Franchise.findById(booking.franchiseId).lean() : null;
     const advTxnCode = `TXN-2026-${String(booking.bookingCode || booking._id).replace(/^FIC-/i, '')}-ADV`;
     await MasterPaymentLedger.create({
+      txnCode: advTxnCode,
       transactionCode: advTxnCode,
       direction: 'credit',
       category: 'service_booking',
@@ -498,7 +499,7 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
       royaltyAmount: 0,
       netAmount: Number(payment.amount || 0),
       status: 'collected_in_fic',
-    }).catch(() => {});
+    }).catch(() => { });
 
     emitRealtimeEvent({
       event: 'booking:created',
@@ -536,7 +537,7 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
         mobileScreen: 'Bookings',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     notify({
       userId: booking.customerId,
@@ -551,7 +552,7 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
       mobileScreen: 'BookingDetail',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => {});
+    }).catch(() => { });
     notify({
       targetRole: 'service_sup',
       franchiseId: booking.franchiseId || null,
@@ -565,7 +566,7 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
       mobileScreen: 'Bookings',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => {});
+    }).catch(() => { });
 
     return ok(res, 'Advance payment verified and booking confirmed', {
       booking,
@@ -623,21 +624,40 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
     await booking.save();
 
     const fr = booking.franchiseId ? await Franchise.findById(booking.franchiseId).lean() : null;
-    const balTxnCode = `TXN-2026-${String(booking.bookingCode || booking._id).replace(/^FIC-/i, '')}-BAL`;
-    const royaltyAmt = Math.round((remaining * 15) / 100);
-    await MasterPaymentLedger.create({
-      transactionCode: balTxnCode,
-      direction: 'credit',
-      category: 'service_booking',
-      referenceId: booking._id,
-      referenceCode: `${booking.bookingCode || ''} • 75% Balance`,
-      counterpartyName: fr?.garageName || 'CCCP Hub',
-      franchiseId: booking.franchiseId || null,
-      grossAmount: remaining,
-      royaltyAmount: royaltyAmt,
-      netAmount: Math.max(0, remaining - royaltyAmt),
-      status: 'holding_window',
-    }).catch(() => {});
+    const fullTxnCode = `TXN-2026-${String(booking.bookingCode || booking._id).replace(/^FIC-/i, '')}-FULL`;
+    const totalBookingAmt = Number(booking.price || remaining);
+    const royaltyAmt = Number(((totalBookingAmt * 10) / 100).toFixed(2));
+    const netAmt = Number(Math.max(0, totalBookingAmt - royaltyAmt).toFixed(2));
+    const existingAdv = await MasterPaymentLedger.findOne({ referenceId: booking._id, direction: 'credit' });
+    if (existingAdv) {
+      existingAdv.txnCode = fullTxnCode;
+      existingAdv.transactionCode = fullTxnCode;
+      existingAdv.referenceCode = `${booking.bookingCode || ''} • Full Payment (Advance + Balance)`;
+      existingAdv.grossAmount = totalBookingAmt;
+      existingAdv.royaltyAmount = royaltyAmt;
+      existingAdv.netAmount = netAmt;
+      existingAdv.paymentStage = 'FULL';
+      existingAdv.settlementStatus = 'holding_window';
+      existingAdv.status = 'holding_window';
+      await existingAdv.save().catch(() => { });
+    } else {
+      await MasterPaymentLedger.create({
+        txnCode: fullTxnCode,
+        transactionCode: fullTxnCode,
+        direction: 'credit',
+        category: 'service_booking',
+        referenceId: booking._id,
+        referenceCode: `${booking.bookingCode || ''} • Full Payment (Advance + Balance)`,
+        counterpartyName: fr?.garageName || 'CCCP Hub',
+        franchiseId: booking.franchiseId || null,
+        grossAmount: totalBookingAmt,
+        royaltyAmount: royaltyAmt,
+        netAmount: netAmt,
+        paymentStage: 'FULL',
+        settlementStatus: 'holding_window',
+        status: 'holding_window',
+      }).catch(() => { });
+    }
 
     emitRealtimeEvent({
       event: 'payment:updated',
@@ -666,7 +686,7 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
       mobileScreen: 'BookingDetail',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => {});
+    }).catch(() => { });
     if (fr?.ownerId) {
       notify({
         userId: fr.ownerId,
@@ -681,7 +701,7 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
         mobileScreen: 'Bookings',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return ok(res, 'Final balance payment verified', {
@@ -858,7 +878,7 @@ router.patch('/bookings/:id/franchise-accept', authorizeRoles('franchise_owner',
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
     emitRealtimeEvent({
@@ -927,7 +947,7 @@ router.patch('/bookings/:id/reject', authorizeRoles('franchise_owner', 'admin'),
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
     emitRealtimeEvent({
@@ -1009,7 +1029,7 @@ router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'),
       mobileScreen: 'Jobs',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => {});
+    }).catch(() => { });
     if (booking.customerId?._id || booking.customerId) {
       notify({
         userId: booking.customerId._id || booking.customerId,
@@ -1024,7 +1044,7 @@ router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'),
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (isReassignment && previousTechId) {
       notify({
@@ -1040,7 +1060,7 @@ router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'),
         mobileScreen: 'Jobs',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     const baseRecipients = [
@@ -1131,7 +1151,7 @@ router.patch('/bookings/:id/accept', authorizeRoles('technician'), async (req, r
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return ok(res, 'Job accepted', booking);
@@ -1193,7 +1213,7 @@ router.patch('/bookings/:id/start', authorizeRoles('technician'), async (req, re
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, 'Job started', booking);
   } catch (err) {
@@ -1273,7 +1293,7 @@ router.patch('/bookings/:id/complete', authorizeRoles('technician'), async (req,
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     notify({
       targetRole: 'service_sup',
@@ -1288,7 +1308,7 @@ router.patch('/bookings/:id/complete', authorizeRoles('technician'), async (req,
       mobileScreen: 'QCQueue',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => {});
+    }).catch(() => { });
 
     emitRealtimeEvent({
       event: 'booking:updated',
@@ -1325,16 +1345,26 @@ router.patch('/bookings/:id/complete', authorizeRoles('technician'), async (req,
 
 router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req, res) => {
   try {
-    const booking = await ServiceBooking.findOne({ _id: req.params.id, assignedTechId: req.user._id }).select('_id customerId franchiseId');
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, assignedTechId: req.user._id }).select('_id customerId franchiseId status');
     if (!booking) return fail(res, 'Booking not assigned to you', 403);
+    if (['completed', 'delivered', 'cancelled'].includes(String(booking.status || '').toLowerCase())) {
+      return fail(res, 'Cannot send extra-work estimates for a completed or cancelled service', 409);
+    }
     const { lineItems, items, description, amount, reason } = req.body || {};
     let safeItems = [];
     if (Array.isArray(lineItems) && lineItems.length > 0) {
-      safeItems = lineItems.map((i) => ({ label: String(i.label || i.name || '').trim().slice(0, 120), amount: Math.max(0, Number(i.amount ?? i.price ?? 0)) }));
+      safeItems = lineItems.map((i) => {
+        const text = String(i.description || i.label || i.name || 'Additional Part / Repair').trim().slice(0, 140);
+        return { description: text, label: text, amount: Math.max(0, Number(i.amount ?? i.price ?? 0)) };
+      });
     } else if (Array.isArray(items) && items.length > 0) {
-      safeItems = items.map((i) => ({ label: String(i.name || i.label || '').trim().slice(0, 120), amount: Math.max(0, Number(i.price ?? i.amount ?? 0) * Math.max(1, Number(i.qty || 1))) }));
+      safeItems = items.map((i) => {
+        const text = String(i.description || i.name || i.label || 'Additional Part / Repair').trim().slice(0, 140);
+        return { description: text, label: text, amount: Math.max(0, Number(i.price ?? i.amount ?? 0) * Math.max(1, Number(i.qty || 1))) };
+      });
     } else if (description && Number(amount) > 0) {
-      safeItems = [{ label: `${String(description).trim().slice(0, 100)}${reason ? ` (${String(reason).trim().slice(0, 40)})` : ''}`, amount: Math.max(0, Number(amount)) }];
+      const text = `${String(description).trim().slice(0, 100)}${reason ? ` (${String(reason).trim().slice(0, 40)})` : ''}`;
+      safeItems = [{ description: text, label: text, amount: Math.max(0, Number(amount)) }];
     }
     if (safeItems.length === 0) return fail(res, 'At least one extra-work item is required', 400);
     const totalAmount = safeItems.reduce((s, i) => s + i.amount, 0);
@@ -1368,7 +1398,7 @@ router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req,
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, 'Extra work estimate submitted to customer', estimate, 201);
   } catch (err) {
@@ -1411,7 +1441,7 @@ router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer
         mobileScreen: 'Jobs',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, `Estimate ${customerDecision}`, estimate);
   } catch (err) {
@@ -1504,7 +1534,7 @@ router.patch('/bookings/:id/submit-qc', authorizeRoles('technician'), async (req
       mobileScreen: 'QCQueue',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => {});
+    }).catch(() => { });
     return ok(res, 'Submitted for Service Supervisor QC', booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1563,7 +1593,7 @@ router.patch('/bookings/:id/payout-status', authorizeRoles('franchise_owner', 'a
         mobileScreen: 'Earnings',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, `Technician payout marked as ${status}`, booking);
   } catch (err) {
@@ -1683,7 +1713,7 @@ router.patch('/bookings/:id/qc-review', authorizeRoles('service_sup'), async (re
           mobileScreen: 'Jobs',
           entityType: 'booking',
           entityId: booking._id,
-        }).catch(() => {});
+        }).catch(() => { });
       }
       if (booking.franchiseId) {
         const fr = await Franchise.findById(booking.franchiseId).select('ownerId').lean().catch(() => null);
@@ -1701,7 +1731,7 @@ router.patch('/bookings/:id/qc-review', authorizeRoles('service_sup'), async (re
             mobileScreen: 'Bookings',
             entityType: 'booking',
             entityId: booking._id,
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
     } else if (booking.customerId) {
@@ -1718,7 +1748,7 @@ router.patch('/bookings/:id/qc-review', authorizeRoles('service_sup'), async (re
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, `QC ${decision === 'reject' ? 'rejected for rework' : 'approved'}`, booking);
   } catch (err) {
@@ -1788,7 +1818,7 @@ router.patch('/bookings/:id/deliver', authorizeRoles('franchise_owner'), async (
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, 'Vehicle handed over & queued in 2-3 day holding window', booking);
   } catch (err) {
@@ -1840,7 +1870,7 @@ router.post('/reports', authorizeRoles('service_sup'), async (req, res) => {
       mobileScreen: 'Reports',
       entityType: 'report',
       entityId: report._id,
-    }).catch(() => {});
+    }).catch(() => { });
     return ok(res, 'Escalation reported to Main Admin', report, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1874,9 +1904,71 @@ router.patch('/reports/:id', authorizeRoles('admin'), async (req, res) => {
         mobileScreen: 'Reports',
         entityType: 'report',
         entityId: updated._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, 'Escalation resolved', updated);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Customer: Raise a Service / Delay Query
+router.post('/bookings/:id/customer-query', authorizeRoles('customer', 'admin'), async (req, res) => {
+  try {
+    const { message, category } = req.body || {};
+    const cleanMsg = String(message || '').trim();
+    if (!cleanMsg) return fail(res, 'Query message is required', 400);
+
+    const id = String(req.params.id || '').trim();
+    const filter = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { bookingCode: id };
+    if (req.user.role === 'customer') filter.customerId = req.user._id;
+    let booking = await ServiceBooking.findOne(filter);
+    let isMembership = false;
+    if (!booking) {
+      const { MembershipBooking } = await import('../models/Membership.js');
+      booking = await MembershipBooking.findOne(filter);
+      if (booking) isMembership = true;
+    }
+    if (!booking) return fail(res, 'Booking not found', 404);
+
+    const nextQuery = {
+      ...(booking.customerQuery || {}),
+      hasOpenQuery: true,
+      category: String(category || 'Service Delay').trim(),
+      message: cleanMsg,
+      raisedAt: new Date(),
+      raisedBy: req.user._id,
+    };
+    if (isMembership) {
+      await booking.constructor.collection.updateOne({ _id: booking._id }, { $set: { customerQuery: nextQuery } });
+      booking.customerQuery = nextQuery;
+    } else {
+      await ServiceBooking.collection.updateOne({ _id: booking._id }, { $set: { customerQuery: nextQuery } });
+      booking.customerQuery = nextQuery;
+    }
+
+    notify({
+      roles: ['service_sup', 'admin'],
+      franchiseId: booking.franchiseId || null,
+      title: `Customer Query — ${booking.bookingCode || booking._id}`,
+      body: `${booking.customerQuery.category}: ${cleanMsg.slice(0, 120)}`,
+      category: 'alert',
+      subCategory: 'customer_query',
+      priority: 'high',
+      eventKey: 'booking.customer_query',
+      link: '/service-sup/queries',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => { });
+
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: { bookingId: String(booking._id), bookingCode: booking.bookingCode, customerQuery: booking.customerQuery },
+      roles: ['service_sup', 'admin'],
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+    });
+
+    return ok(res, 'Query submitted to Service Support', { customerQuery: booking.customerQuery });
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -1922,7 +2014,7 @@ router.patch('/bookings/:id/delay-update', authorizeRoles('service_sup'), async 
         mobileScreen: 'BookingDetail',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, 'Delay reason and customer update saved', booking);
   } catch (err) {
@@ -2002,11 +2094,11 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
     }
     const safeBreakdown = Array.isArray(pendingBreakdown)
       ? pendingBreakdown.map((item) => ({
-          ...(item?.bookingId && mongoose.Types.ObjectId.isValid(item.bookingId) ? { bookingId: item.bookingId } : {}),
-          bookingCode: String(item?.bookingCode || '').slice(0, 60),
-          delayReasonCode: String(item?.delayReasonCode || 'other').slice(0, 60),
-          delayRemarks: String(item?.delayRemarks || '').slice(0, 400),
-        }))
+        ...(item?.bookingId && mongoose.Types.ObjectId.isValid(item.bookingId) ? { bookingId: item.bookingId } : {}),
+        bookingCode: String(item?.bookingCode || '').slice(0, 60),
+        delayReasonCode: String(item?.delayReasonCode || 'other').slice(0, 60),
+        delayRemarks: String(item?.delayRemarks || '').slice(0, 400),
+      }))
       : [];
     const safeHealth = ['on_track', 'attention_needed', 'critical'].includes(slaHealth)
       ? slaHealth
@@ -2049,7 +2141,7 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       mobileScreen: 'Reports',
       entityType: 'report',
       entityId: report._id,
-    }).catch(() => {});
+    }).catch(() => { });
     return ok(res, 'Daily work & revenue report submitted to Main Admin', report, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -2094,7 +2186,7 @@ router.patch('/service-sup/daily-reports/:id/review', authorizeRoles('admin'), a
         mobileScreen: 'Reports',
         entityType: 'report',
         entityId: report._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     return ok(res, 'Daily report marked as reviewed', report);
   } catch (err) {
@@ -2146,7 +2238,7 @@ router.patch('/bookings/:id/cancel', authorizeRoles('customer'), async (req, res
         mobileScreen: 'Jobs',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (booking.franchiseId) {
       const fr = await Franchise.findById(booking.franchiseId).select('ownerId').lean().catch(() => null);
@@ -2164,7 +2256,7 @@ router.patch('/bookings/:id/cancel', authorizeRoles('customer'), async (req, res
           mobileScreen: 'Bookings',
           entityType: 'booking',
           entityId: booking._id,
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }
     notify({
@@ -2180,7 +2272,7 @@ router.patch('/bookings/:id/cancel', authorizeRoles('customer'), async (req, res
       mobileScreen: 'Bookings',
       entityType: 'booking',
       entityId: booking._id,
-    }).catch(() => {});
+    }).catch(() => { });
     return ok(res, 'Booking cancelled', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to cancel booking', 500);
@@ -2234,7 +2326,7 @@ router.patch('/bookings/:id/reschedule', authorizeRoles('customer'), async (req,
         mobileScreen: 'Jobs',
         entityType: 'booking',
         entityId: booking._id,
-      }).catch(() => {});
+      }).catch(() => { });
     }
     if (booking.franchiseId) {
       const fr = await Franchise.findById(booking.franchiseId).select('ownerId').lean().catch(() => null);
@@ -2252,7 +2344,7 @@ router.patch('/bookings/:id/reschedule', authorizeRoles('customer'), async (req,
           mobileScreen: 'Bookings',
           entityType: 'booking',
           entityId: booking._id,
-        }).catch(() => {});
+        }).catch(() => { });
       }
     }
     return ok(res, 'Booking rescheduled successfully', booking);

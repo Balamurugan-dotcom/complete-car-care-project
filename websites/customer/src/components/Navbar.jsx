@@ -10,6 +10,7 @@ import {
   History,
   FileText,
   Bell,
+  Send,
   Star,
   MessageSquare,
   Settings,
@@ -27,7 +28,9 @@ export default function Navbar() {
   const {
     isAuthenticated,
     customer,
+    bookings,
     notifications,
+    refreshData,
     markNotificationRead,
     markAllNotificationsRead,
     deleteNotification,
@@ -36,7 +39,16 @@ export default function Navbar() {
   } = useCustomer();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [queryOpen, setQueryOpen] = useState(false);
+  const [queryTab, setQueryTab] = useState('queries');
+  const [chatText, setChatText] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const [chatMsg, setChatMsg] = useState('');
   const [hasActiveMembership, setHasActiveMembership] = useState(false);
+
+  const raisedQueries = (Array.isArray(bookings) ? bookings : []).filter(
+    (b) => b?.customerQuery?.hasOpenQuery || b?.customerQuery?.message
+  );
 
   useEffect(() => {
     const checkMembership = () => {
@@ -319,6 +331,22 @@ export default function Navbar() {
                   />
                 </Link>
 
+                {/* Queries & Live Chat Button */}
+                <button
+                  type="button"
+                  onClick={() => setQueryOpen((o) => !o)}
+                  className="relative p-2 rounded-full bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 text-[#171717]"
+                  aria-label="Queries & Live Chat"
+                  title="Queries & Live Chat"
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.75} />
+                  {raisedQueries.filter((q) => q.customerQuery?.hasOpenQuery).length > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
+                      {raisedQueries.filter((q) => q.customerQuery?.hasOpenQuery).length}
+                    </span>
+                  )}
+                </button>
+
                 {/* Notification Bell */}
                 <div className="relative" ref={notifRef}>
                   <button
@@ -573,6 +601,156 @@ export default function Navbar() {
                 </button>
               )
             )}
+        </div>
+      )}
+      {queryOpen && (
+        <div className="fixed inset-0 z-[9999] bg-black/40 flex items-center justify-center p-4" onClick={() => setQueryOpen(false)}>
+          <div className="bg-white rounded-2xl max-w-4xl w-full h-[78vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-[#E5091B]" strokeWidth={1.75} />
+                <h3 className="font-bold text-base text-[#171717]">Support Queries &amp; Live Chat</h3>
+              </div>
+              <button type="button" onClick={() => setQueryOpen(false)} className="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1">
+                ✕
+              </button>
+            </div>
+            <div className="flex border-b border-slate-200 px-5 gap-4 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setQueryTab('queries')}
+                className={`py-2.5 text-xs font-bold border-b-2 transition ${queryTab === 'queries' ? 'border-[#E5091B] text-[#E5091B]' : 'border-transparent text-slate-600'}`}
+              >
+                My Queries ({raisedQueries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setQueryTab('chat')}
+                className={`py-2.5 text-xs font-bold border-b-2 transition ${queryTab === 'chat' ? 'border-[#E5091B] text-[#E5091B]' : 'border-transparent text-slate-600'}`}
+              >
+                Live Chat
+              </button>
+            </div>
+            <div className="p-5 flex-1 overflow-y-auto flex flex-col space-y-3">
+              {queryTab === 'queries' ? (
+                raisedQueries.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-6">
+                    No queries raised yet. You can raise a query from any booking's <strong>View Details</strong> or use the <strong>Live Chat</strong> tab.
+                  </p>
+                ) : (
+                  raisedQueries.map((b) => (
+                    <div
+                      key={b._id || b.id}
+                      onClick={() => setQueryTab('chat')}
+                      className="rounded-xl border border-slate-200 p-3.5 space-y-1.5 bg-slate-50/50 hover:border-[#E5091B]/50 cursor-pointer transition"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#171717]">{b.bookingCode || b.id} • {b.customerQuery?.category || 'Support Query'}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${b.customerQuery?.hasOpenQuery ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
+                          {b.customerQuery?.hasOpenQuery ? 'Open' : 'Resolved'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700">{b.customerQuery?.message}</p>
+                      {b.customerQuery?.supervisorReply && (
+                        <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                          <strong>Service Supervisor:</strong> {b.customerQuery.supervisorReply}
+                        </div>
+                      )}
+                      <p className="text-[10px] font-semibold text-[#E5091B] pt-1">Click to open Live Chat →</p>
+                    </div>
+                  ))
+                )
+              ) : (
+                <div className="space-y-3">
+                  {/* WhatsApp-style conversation bubbles */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 flex-1 min-h-[340px] overflow-y-auto">
+                    {raisedQueries.length === 0 ? (
+                      <p className="text-xs text-slate-400 text-center py-4">Start a conversation with the CCCP Service Supervisor below.</p>
+                    ) : (
+                      raisedQueries.map((q) => {
+                        const msgs = Array.isArray(q.customerQuery?.messages) && q.customerQuery.messages.length > 0
+                          ? q.customerQuery.messages
+                          : [
+                              { sender: 'customer', text: q.customerQuery?.message, sentAt: q.customerQuery?.raisedAt },
+                              ...(q.customerQuery?.supervisorReply
+                                ? [{ sender: 'supervisor', text: q.customerQuery.supervisorReply, sentAt: q.customerQuery?.repliedAt }]
+                                : []),
+                            ];
+                        return (
+                          <React.Fragment key={q._id || q.id}>
+                            {msgs.map((m, mi) => {
+                              const isSup = m.sender === 'supervisor';
+                              const timeLabel = m.sentAt
+                                ? new Date(m.sentAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+                                : '';
+                              return (
+                                <div key={`${q._id || q.id}-m-${mi}`} className={`flex ${isSup ? 'justify-start' : 'justify-end'}`}>
+                                  <div className={isSup
+                                    ? 'bg-white border border-slate-200 text-slate-900 rounded-2xl rounded-tl-sm px-3.5 py-2 max-w-[85%] text-xs shadow-sm'
+                                    : 'bg-[#E5091B] text-white rounded-2xl rounded-tr-sm px-3.5 py-2 max-w-[85%] text-xs shadow-sm'
+                                  }>
+                                    <p className={`font-bold text-[10px] mb-0.5 ${isSup ? 'text-[#0F294A]' : 'text-white/75'}`}>
+                                      {isSup ? 'Service Supervisor' : `You • ${q.customerQuery?.category || 'Live Chat'}`}
+                                    </p>
+                                    <p>{m.text}</p>
+                                    {timeLabel && (
+                                      <p className={`text-[9px] text-right mt-1 ${isSup ? 'text-slate-400' : 'text-white/70'}`}>
+                                        {timeLabel}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </React.Fragment>
+                        );
+                      })
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={chatText}
+                      onChange={(e) => setChatText(e.target.value)}
+                      placeholder="Type your message to the Service Supervisor..."
+                      className="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#E5091B]"
+                    />
+                    <button
+                      type="button"
+                      disabled={chatSending || !chatText.trim() || !Array.isArray(bookings) || bookings.length === 0}
+                      onClick={async () => {
+                        const target = raisedQueries[0] || bookings[0];
+                        if (!target) return;
+                        setChatSending(true);
+                        setChatMsg('');
+                        try {
+                          const token = localStorage.getItem('cccp_customer_token') || localStorage.getItem('cccp_token') || localStorage.getItem('token') || '';
+                          const targetId = target._id || target.backendId || target.id;
+                          const res = await fetch(`/api/v1/bookings/${targetId}/customer-query`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                            body: JSON.stringify({ category: 'Live Chat', message: chatText.trim() }),
+                          });
+                          const json = await res.json().catch(() => null);
+                          if (res.ok && json?.success) {
+                            setChatMsg(`Sent to Service Supervisor (${target.bookingCode || target.id}).`);
+                            setChatText('');
+                            if (typeof refreshData === 'function') refreshData();
+                          }
+                        } finally {
+                          setChatSending(false);
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-50 text-white text-xs font-bold shrink-0"
+                    >
+                      <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      {chatSending ? '...' : 'Send'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </header>

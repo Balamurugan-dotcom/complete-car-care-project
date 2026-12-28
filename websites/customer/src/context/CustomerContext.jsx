@@ -305,6 +305,7 @@ export function CustomerProvider({ children }) {
             ...base,
             id: mb.bookingCode || mb._id || base.id,
             _id: mb._id,
+            customerQuery: mb.customerQuery || base.customerQuery || null,
             bookingType: 'membership',
             isMembershipBooking: true,
             membershipId: mb.membershipId?.membershipId || mb.membershipId || '',

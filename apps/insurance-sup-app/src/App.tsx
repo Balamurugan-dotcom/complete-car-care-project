@@ -740,7 +740,13 @@ export default function App() {
   const activeLeads = useMemo(() => leads.filter(l => l.stage !== 'policy_issued'), [leads]);
   const issuedPolicies = useMemo(() => leads.filter(l => l.stage === 'policy_issued'), [leads]);
   const renewalLeads = useMemo(
-    () => leads.filter(l => l.policyType === 'Renewal' || l.policyType === 'Expired'),
+    () =>
+      (leads || []).filter(l => {
+        if (l.policyType === 'Renewal' || l.policyType === 'Expired') return true;
+        const expiry = l.nextExpiryDate || l.previousExpiryDate;
+        const days = getDaysUntil(expiry);
+        return days !== null && days <= 30;
+      }),
     [leads],
   );
   const totalEarnings = useMemo(
@@ -2166,45 +2172,105 @@ export default function App() {
     </View>
   );
 
-  const renderRenewals = () => (
-    <View style={styles.sectionGap}>
-      {renewalLeads.map(r => {
-        const days = getDaysUntil(r.previousExpiryDate);
-        const urgent = days !== null && days <= 5;
-        return (
-          <View key={r.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, padding: cardPad }]}>
-            <View style={styles.between}>
-              <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>{r.regNumber}</Text>
-              <View style={[styles.stageBadge, { backgroundColor: urgent ? '#FFE4E6' : '#FEF3C7' }]}>
-                <Text style={[styles.stageBadgeText, { color: urgent ? '#E11D48' : '#D97706' }]}>
-                  {days === null ? r.policyType : days < 0 ? `Expired ${Math.abs(days)}d ago` : `${days}d left`}
-                </Text>
+  const renderRenewals = () => {
+    const list = renewalLeads || [];
+    if (syncing && list.length === 0) {
+      return (
+        <View style={{ flex: 1, minHeight: 320, alignItems: 'center', justifyContent: 'center', paddingVertical: 48 }}>
+          <ActivityIndicator size="large" color={theme.brand || '#4F46E5'} />
+          <Text style={[styles.rowSub, { color: theme.textMuted, marginTop: 12 }]}>Loading renewal records...</Text>
+        </View>
+      );
+    }
+
+    if (list.length === 0) {
+      return (
+        <View style={{ flex: 1, minHeight: 340, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 40 }}>
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+                padding: 28,
+                alignItems: 'center',
+                width: '100%',
+                maxWidth: 360,
+              },
+            ]}
+          >
+            <View
+              style={{
+                width: 60,
+                height: 60,
+                borderRadius: 30,
+                backgroundColor: '#EEF2FF',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 14,
+              }}
+            >
+              <Clock size={28} color="#4F46E5" strokeWidth={1.75} />
+            </View>
+            <Text style={[styles.cardTitle, { color: theme.text, textAlign: 'center', marginBottom: 6 }]}>
+              No Renewal Records Found
+            </Text>
+            <Text style={[styles.rowSub, { color: theme.textMuted, textAlign: 'center', lineHeight: 20, marginBottom: 18 }]}>
+              There are currently no expiring or lapsed policies requiring renewal.
+            </Text>
+            <TouchableOpacity
+              onPress={syncAll}
+              style={[styles.actionBtn, { backgroundColor: theme.brand || '#4F46E5', paddingHorizontal: 20, paddingVertical: 10 }]}
+            >
+              <RefreshCw size={14} color="#FFFFFF" strokeWidth={2} />
+              <Text style={styles.actionBtnText}>Refresh</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.sectionGap}>
+        {list.map(r => {
+          const expiryDate = r.previousExpiryDate || r.nextExpiryDate;
+          const days = getDaysUntil(expiryDate);
+          const urgent = days !== null && days <= 5;
+          return (
+            <View key={r.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, padding: cardPad }]}>
+              <View style={styles.between}>
+                <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>{r.regNumber}</Text>
+                <View style={[styles.stageBadge, { backgroundColor: urgent ? '#FFE4E6' : '#FEF3C7' }]}>
+                  <Text style={[styles.stageBadgeText, { color: urgent ? '#E11D48' : '#D97706' }]}>
+                    {days === null ? r.policyType : days < 0 ? `Expired ${Math.abs(days)}d ago` : `${days}d left`}
+                  </Text>
+                </View>
+              </View>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>{r.customerName}</Text>
+              <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+                {r.carMake} {r.carModel} · Expiry: {formatDateShort(expiryDate)}
+              </Text>
+              <View style={styles.cardActions}>
+                <TouchableOpacity
+                  onPress={() => dialCustomer(r.phone)}
+                  style={[styles.actionBtn, { backgroundColor: theme.brand }]}
+                >
+                  <Phone size={14} color="#FFFFFF" strokeWidth={1.75} />
+                  <Text style={styles.actionBtnText}>Call</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => openLeadWorkspace(r)}
+                  style={[styles.actionBtnOutline, { borderColor: theme.borderStrong }]}
+                >
+                  <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>Open Workspace</Text>
+                </TouchableOpacity>
               </View>
             </View>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>{r.customerName}</Text>
-            <Text style={[styles.rowSub, { color: theme.textMuted }]}>
-              {r.carMake} {r.carModel} · Expiry: {formatDateShort(r.previousExpiryDate)}
-            </Text>
-            <View style={styles.cardActions}>
-              <TouchableOpacity
-                onPress={() => dialCustomer(r.phone)}
-                style={[styles.actionBtn, { backgroundColor: theme.brand }]}
-              >
-                <Phone size={14} color="#FFFFFF" strokeWidth={1.75} />
-                <Text style={styles.actionBtnText}>Call</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => openLeadWorkspace(r)}
-                style={[styles.actionBtnOutline, { borderColor: theme.borderStrong }]}
-              >
-                <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>Open Workspace</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        );
-      })}
-    </View>
-  );
+          );
+        })}
+      </View>
+    );
+  };
 
   const renderClaims = () => (
     <View style={styles.sectionGap}>

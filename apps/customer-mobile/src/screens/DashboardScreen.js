@@ -85,8 +85,7 @@ const SERVICE_CATEGORIES = [
     id: 'batteries',
     title: 'Batteries',
     image: require('../assets/images/services/batteries.jpg'),
-    target: 'Services',
-    initialCategory: 'Batteries',
+    target: 'EmergencyAssistance',
   },
 ];
 

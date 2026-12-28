@@ -30,6 +30,7 @@ const TIMELINE_STEPS = [
 ];
 
 export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance, onCancelBooking, onBookAgain }) {
+  const safeBookings = Array.isArray(bookings) ? bookings.filter(Boolean) : [];
   const [filter, setFilter] = useState('All Bookings');
   const [searchQuery, setSearchQuery] = useState('');
   const [bookingTypeFilter, setBookingTypeFilter] = useState('All Bookings');
@@ -40,7 +41,7 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
   const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
 
   const normalizeStatus = (b) => {
-    const raw = (b.bookingStatus || b.status || 'Active').toLowerCase();
+    const raw = String(b?.bookingStatus || b?.status || 'Active').toLowerCase();
     if (raw === 'cancelled') return 'Cancelled';
     if (raw === 'completed') return 'Completed';
     if (raw === 'pending') return 'Pending';
@@ -49,13 +50,13 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
     return 'Upcoming';
   };
 
-  const totalCount = bookings.length;
-  const pendingCount = bookings.filter((b) => normalizeStatus(b) === 'Pending').length;
-  const activeCount = bookings.filter((b) => ['Upcoming', 'Confirmed', 'In Progress'].includes(normalizeStatus(b))).length;
-  const completedCount = bookings.filter((b) => normalizeStatus(b) === 'Completed').length;
+  const totalCount = safeBookings.length;
+  const pendingCount = safeBookings.filter((b) => normalizeStatus(b) === 'Pending').length;
+  const activeCount = safeBookings.filter((b) => ['Upcoming', 'Confirmed', 'In Progress'].includes(normalizeStatus(b))).length;
+  const completedCount = safeBookings.filter((b) => normalizeStatus(b) === 'Completed').length;
 
-  const filtered = bookings.filter((b) => {
-    const isMem = b.bookingType === 'membership' || b.isMembershipBooking === true || Boolean(b.membershipId);
+  const filtered = safeBookings.filter((b) => {
+    const isMem = b.bookingType === 'membership' || b.isMembershipBooking === true || Boolean(b.membershipId) || b.paymentMethod === 'Membership Card';
     const isSos = b.bookingType === 'emergency' || b.isEmergency === true;
     if (bookingTypeFilter === 'Regular Services' && (isMem || isSos)) return false;
     if (bookingTypeFilter === 'Emergency / SOS' && !isSos) return false;

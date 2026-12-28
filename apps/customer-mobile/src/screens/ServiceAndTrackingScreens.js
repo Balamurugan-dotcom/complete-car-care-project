@@ -33,6 +33,8 @@ import {
   createPaymentOrderApi,
   verifyAdvancePaymentApi,
   normalizeBooking,
+  fetchMyMemberships,
+  createMembershipBookingApi,
 } from '../services/api';
 
 import {
@@ -213,11 +215,10 @@ export function ServiceRequestScreen({
 
   useEffect(() => {
     let active = true;
-    apiClient.get('/memberships/my-memberships')
-      .then((res) => {
+    fetchMyMemberships()
+      .then((rows) => {
         if (!active) return;
-        const rows = Array.isArray(res?.data?.data) ? res.data.data : Array.isArray(res?.data) ? res.data : [];
-        setMyMemberships(rows);
+        setMyMemberships(Array.isArray(rows) ? rows : []);
       })
       .catch(() => {
         if (active) setMyMemberships([]);
@@ -250,6 +251,7 @@ export function ServiceRequestScreen({
   const [selectedSlot, setSelectedSlot] = useState(DEFAULT_TIME_SLOTS[0].time);
   const [notes, setNotes] = useState('');
   const [serviceMode, setServiceMode] = useState('workshop'); // 'workshop' | 'pickup'
+  const [userCoords, setUserCoords] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [confirmedBooking, setConfirmedBooking] = useState(null);
 
@@ -339,6 +341,7 @@ export function ServiceRequestScreen({
   }, [selectedCenter, selectedDate, toApiDate]);
 
   const toggleService = (srv) => {
+    setSelectedMembership(null);
     setSelectedServices((prev) => {
       const exists = prev.some((s) => s.id === srv.id);
       if (exists) {
@@ -590,19 +593,86 @@ export function ServiceRequestScreen({
 
         {/* Step 2/6: Select Service Center */}
         {step === 2 && (() => {
+          const toRad = (v) => (v * Math.PI) / 180;
+          const haversineKm = (lat1, lon1, lat2, lon2) => {
+            const R = 6371;
+            const dLat = toRad(lat2 - lat1);
+            const dLon = toRad(lon2 - lon1);
+            const a =
+              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+          };
           const q = centerSearch.trim().toLowerCase();
-          const filteredCenters = centersList.filter((c) => {
-            if (!q) return true;
-            return (
+          let filteredCenters = centersList.map((c) => {
+            const cLat = Number(c.latitude ?? c.location?.lat);
+            const cLng = Number(c.longitude ?? c.location?.lng);
+            const distKm =
+              userCoords && Number.isFinite(cLat) && Number.isFinite(cLng) && cLat !== 0 && cLng !== 0
+                ? haversineKm(userCoords.latitude, userCoords.longitude, cLat, cLng)
+                : null;
+            return { ...c, _distKm: distKm };
+          });
+          if (serviceMode === 'pickup' && userCoords) {
+            filteredCenters = filteredCenters
+              .filter((c) => c._distKm === null || c._distKm <= 20)
+              .sort((a, b) => (a._distKm ?? 9999) - (b._distKm ?? 9999));
+          }
+          if (q) {
+            filteredCenters = filteredCenters.filter((c) => (
               String(c.name || '').toLowerCase().includes(q) ||
               String(c.address || '').toLowerCase().includes(q) ||
               String(c.city || '').toLowerCase().includes(q) ||
               String(c.pincode || c.pinCode || '').includes(q)
-            );
-          });
+            ));
+          }
           return (
           <>
             <Text style={styles.subHeading}>2. Select Service Center</Text>
+            <View style={[styles.stepsCard, { marginBottom: 10 }]}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>
+                Service Preference
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                {[
+                  { id: 'workshop', label: 'Shop Visit' },
+                  { id: 'pickup', label: 'Doorstep' },
+                ].map((opt) => {
+                  const active = serviceMode === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => {
+                        setServiceMode(opt.id);
+                        if (opt.id === 'pickup') {
+                          setDetectingNearMe(true);
+                          try {
+                            navigator.geolocation.getCurrentPosition(
+                              (pos) => {
+                                setUserCoords({
+                                  latitude: pos.coords.latitude,
+                                  longitude: pos.coords.longitude,
+                                });
+                                setDetectingNearMe(false);
+                              },
+                              () => setDetectingNearMe(false),
+                              { enableHighAccuracy: true, timeout: 10000 }
+                            );
+                          } catch {
+                            setDetectingNearMe(false);
+                          }
+                        }
+                      }}
+                      style={[styles.modePill, active && styles.modePillActive]}
+                    >
+                      <Text style={[styles.modePillText, active && styles.modePillTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
             <View
               style={{
                 flexDirection: 'row',
@@ -624,52 +694,15 @@ export function ServiceRequestScreen({
                 placeholder="Search city, area, or PIN code..."
                 placeholderTextColor={COLORS.textSecondary}
               />
-              <TouchableOpacity
-                onPress={() => {
-                  setDetectingNearMe(true);
-                  navigator.geolocation.getCurrentPosition(
-                    async (pos) => {
-                      try {
-                        const { latitude, longitude } = pos.coords;
-                        const res = await fetch(
-                          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`
-                        );
-                        const json = await res.json();
-                        const pin = String(json?.address?.postcode || '').replace(/\D/g, '').slice(0, 6);
-                        const city = json?.address?.city || json?.address?.town || '';
-                        if (pin) setCenterSearch(pin);
-                        else if (city) setCenterSearch(city);
-                      } catch {
-                        // ignore
-                      } finally {
-                        setDetectingNearMe(false);
-                      }
-                    },
-                    () => setDetectingNearMe(false),
-                    { enableHighAccuracy: true, timeout: 10000 }
-                  );
-                }}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  backgroundColor: '#FFF3E8',
-                  borderRadius: 10,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '700', color: '#FF6B00' }}>
-                  {detectingNearMe ? 'Locating...' : 'Near Me'}
-                </Text>
-              </TouchableOpacity>
             </View>
             {filteredCenters.length === 0 ? (
               <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 24 }]}>
                 <MapPin size={34} color="#F5820D" strokeWidth={1.6} />
                 <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>No Service Centers Available</Text>
                 <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' }}>
-                  Unable to load nearby workshops right now. Please try again.
+                  {serviceMode === 'pickup'
+                    ? 'No doorstep service centers available near your location.'
+                    : 'Unable to load nearby workshops right now. Please try again.'}
                 </Text>
               </View>
             ) : (
@@ -827,26 +860,17 @@ export function ServiceRequestScreen({
             <TouchableOpacity
               style={[styles.primaryBtn, { marginTop: 14 }]}
               onPress={() => {
-                if (selectedMembership) {
-                  setStep(6);
-                  return;
-                }
-                if (selectedServices.length === 0) {
+                if (!selectedMembership && selectedServices.length === 0) {
                   showAlert('Select Service', 'Please select at least one service or an active membership card.');
-                  return;
-                }
-                setStep(4);
-              }}
-              onPress={() => {
-                if (selectedServices.length === 0) {
-                  showAlert('Validation', 'Please select at least one service.');
                   return;
                 }
                 setStep(4);
               }}
             >
               <Text style={styles.primaryBtnText}>
-                Next: Date &amp; Time ({selectedServices.length} selected • ₹{subtotal})
+                {selectedMembership
+                  ? 'Next: Date & Time (Membership Wash • ₹0)'
+                  : `Next: Date & Time (${selectedServices.length} selected • ₹${subtotal})`}
               </Text>
             </TouchableOpacity>
           </>
@@ -959,73 +983,8 @@ export function ServiceRequestScreen({
               </View>
             </Modal>
 
-            <Text style={[styles.subHeading, { marginTop: 18 }]}>My Membership Cards</Text>
-            {(() => {
-              const activeCards = (myMemberships || []).filter((m) => {
-                const st = String(m.status || '').toLowerCase();
-                const rem = (m.remainingCredits?.exteriorWash || 0) + (m.remainingCredits?.interiorCleaning || 0);
-                const notExpired = !m.expiryDate || new Date(m.expiryDate).getTime() >= Date.now();
-                return st === 'active' && rem > 0 && notExpired;
-              });
-              if (activeCards.length === 0) {
-                return (
-                  <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 18 }]}>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textSecondary }}>
-                      No Active Membership Cards Available
-                    </Text>
-                  </View>
-                );
-              }
-              return (
-                <View style={{ gap: 10 }}>
-                  {activeCards.map((m) => {
-                    const isSel = selectedMembership?._id === m._id;
-                    const remExt = m.remainingCredits?.exteriorWash ?? 0;
-                    const remInt = m.remainingCredits?.interiorCleaning ?? 0;
-                    return (
-                      <TouchableOpacity
-                        key={m._id}
-                        onPress={() => {
-                          setSelectedServices([]);
-                          setSelectedMembership(isSel ? null : m);
-                        }}
-                        style={[
-                          styles.stepsCard,
-                          { borderWidth: 1.5, borderColor: isSel ? '#F5820D' : '#E5E7EB', backgroundColor: isSel ? '#FFF7ED' : '#FFFFFF' },
-                        ]}
-                      >
-                        <View style={styles.rowBetween}>
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#F5820D' }}>{m.membershipId}</Text>
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>Active</Text>
-                        </View>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 }}>
-                          {m.planSnapshot?.name || 'Car Wash Membership'}
-                        </Text>
-                        <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
-                          Valid till {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : 'N/A'}
-                        </Text>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 6 }}>
-                          Remaining: {remExt} Exterior Wash • {remInt} Interior Cleaning
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              );
-            })()}
             <TouchableOpacity
               style={[styles.primaryBtn, { marginTop: 14 }]}
-              onPress={() => {
-                if (selectedMembership) {
-                  setStep(6);
-                  return;
-                }
-                if (selectedServices.length === 0) {
-                  showAlert('Select Service', 'Please select at least one service or an active membership card.');
-                  return;
-                }
-                setStep(4);
-              }}
               onPress={() => {
                 if (!selectedSlot) {
                   showAlert('Validation', 'Please select an available time slot.');
@@ -1045,29 +1004,6 @@ export function ServiceRequestScreen({
             <Text style={styles.subHeading}>5. Additional Notes</Text>
             <View style={styles.stepsCard}>
               <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>
-                Service Preference
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
-                {[
-                  { id: 'workshop', label: 'Workshop Drop-off' },
-                  { id: 'pickup', label: 'Pickup & Drop' },
-                ].map((opt) => {
-                  const active = serviceMode === opt.id;
-                  return (
-                    <TouchableOpacity
-                      key={opt.id}
-                      onPress={() => setServiceMode(opt.id)}
-                      style={[styles.modePill, active && styles.modePillActive]}
-                    >
-                      <Text style={[styles.modePillText, active && styles.modePillTextActive]}>
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 10 }}>
                 Customer Instructions / Notes (Optional)
               </Text>
               <TextInput
@@ -1121,7 +1057,7 @@ export function ServiceRequestScreen({
                 onPress={async () => {
                   setSubmitting(true);
                   try {
-                    const res = await apiClient.post('/membership-bookings', {
+                    const res = await createMembershipBookingApi({
                       membershipId: selectedMembership._id,
                       vehicleId: selectedVehicle?._id || selectedVehicle?.id,
                       franchiseId: selectedCenter?._id || selectedCenter?.id,
@@ -1129,12 +1065,14 @@ export function ServiceRequestScreen({
                       bookingDate: selectedDate,
                       bookingSlot: selectedSlot,
                     });
-                    if (!res?.data?.success) {
-                      showAlert('Booking Failed', res?.data?.message || 'Unable to confirm membership booking.');
+                    if (!res?.success) {
+                      showAlert('Booking Failed', res?.message || 'Unable to confirm membership booking.');
                       return;
                     }
+                    await onConfirm?.();
                     showAlert('Success', 'Membership Booking Confirmed Successfully!');
-                    onBack?.();
+                    if (onViewBookings) onViewBookings();
+                    else onBack?.();
                   } catch (e) {
                     showAlert('Error', e?.response?.data?.message || 'Network error while confirming membership booking.');
                   } finally {
@@ -1161,7 +1099,7 @@ export function ServiceRequestScreen({
               </Text>
               <Text style={styles.summaryMeta}>Center: {selectedCenter?.name}</Text>
               <Text style={styles.summaryMeta}>
-                Schedule: {selectedDate} • {selectedSlot} ({serviceMode === 'pickup' ? 'Pickup & Drop' : 'Workshop Drop-off'})
+                Schedule: {selectedDate} • {selectedSlot} ({serviceMode === 'pickup' ? 'Doorstep' : 'Shop Visit'})
               </Text>
               {notes.trim() ? (
                 <Text style={styles.summaryMeta}>Notes: {notes.trim()}</Text>

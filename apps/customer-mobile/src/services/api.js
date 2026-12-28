@@ -513,8 +513,40 @@ export async function fetchAvailableSlots(franchiseId, date) {
 
 // --- Bookings & Payments ---
 export async function fetchBookingsApi() {
-  const res = await request('/bookings');
-  return unwrapArray(res).map(normalizeBooking).filter(Boolean);
+  const [res, memRes] = await Promise.all([
+    request('/bookings').catch(() => null),
+    request('/membership-bookings/my-bookings').catch(() => null),
+  ]);
+  const regular = unwrapArray(res).map(normalizeBooking).filter(Boolean);
+  const memRaw = unwrapArray(memRes);
+  const membershipBookings = memRaw
+    .map((mb) => {
+      const base = normalizeBooking({
+        ...mb,
+        bookingType: 'membership',
+        isMembershipBooking: true,
+        serviceName: mb.serviceType === 'interiorCleaning' ? 'Interior Car Wash (Membership)' : 'Exterior Car Wash (Membership)',
+        scheduledDate: mb.bookingDate || mb.scheduledDate || '',
+        timeSlot: mb.bookingSlot || mb.timeSlot || '',
+        totalAmount: 0,
+        advancePaid: 0,
+        remainingAmount: 0,
+        paymentStatus: 'Covered by Membership',
+        paymentMethod: 'Membership Card',
+      });
+      if (!base) return null;
+      return {
+        ...base,
+        bookingType: 'membership',
+        isMembershipBooking: true,
+        membershipId: mb.membershipId?.membershipId || mb.membershipId || '',
+        membershipPlanName: mb.membershipId?.planSnapshot?.name || mb.planName || 'Car Wash Membership',
+        paymentStatus: 'Covered by Membership',
+        paymentMethod: 'Membership Card',
+      };
+    })
+    .filter(Boolean);
+  return [...membershipBookings, ...regular];
 }
 
 export async function createPaymentOrderApi(payload) {
@@ -609,6 +641,13 @@ export async function fetchMembershipPlans() {
 export async function fetchMyMemberships() {
   const res = await request('/memberships/my-memberships');
   return unwrapArray(res);
+}
+
+export async function createMembershipBookingApi(payload) {
+  return request('/membership-bookings', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function purchaseMembershipApi(payload) {

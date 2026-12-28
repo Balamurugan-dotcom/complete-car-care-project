@@ -208,6 +208,22 @@ export function ServiceRequestScreen({
     if (initialService) return [initialService];
     return propServices.length > 0 ? [propServices[0]] : [];
   });
+  const [myMemberships, setMyMemberships] = useState([]);
+  const [selectedMembership, setSelectedMembership] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient.get('/memberships/my-memberships')
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res?.data?.data) ? res.data.data : Array.isArray(res?.data) ? res.data : [];
+        setMyMemberships(rows);
+      })
+      .catch(() => {
+        if (active) setMyMemberships([]);
+      });
+    return () => { active = false; };
+  }, []);
   const [centersList, setCentersList] = useState(propCenters);
   const [centerSearch, setCenterSearch] = useState('');
   const [detectingNearMe, setDetectingNearMe] = useState(false);
@@ -719,7 +735,10 @@ export function ServiceRequestScreen({
                   return (
                     <TouchableOpacity
                       key={srv.id}
-                      onPress={() => toggleService(srv)}
+                      onPress={() => {
+                        setSelectedMembership(null);
+                        toggleService(srv);
+                      }}
                       style={[
                         styles.serviceCard,
                         active && styles.serviceCardActive,
@@ -751,8 +770,73 @@ export function ServiceRequestScreen({
                 })}
               </View>
             )}
+            <Text style={[styles.subHeading, { marginTop: 18 }]}>My Membership Cards</Text>
+            {(() => {
+              const activeCards = (myMemberships || []).filter((m) => {
+                const st = String(m.status || '').toLowerCase();
+                const rem = (m.remainingCredits?.exteriorWash || 0) + (m.remainingCredits?.interiorCleaning || 0);
+                const notExpired = !m.expiryDate || new Date(m.expiryDate).getTime() >= Date.now();
+                return st === 'active' && rem > 0 && notExpired;
+              });
+              if (activeCards.length === 0) {
+                return (
+                  <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 18 }]}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textSecondary }}>
+                      No Active Membership Cards Available
+                    </Text>
+                  </View>
+                );
+              }
+              return (
+                <View style={{ gap: 10 }}>
+                  {activeCards.map((m) => {
+                    const isSel = selectedMembership?._id === m._id;
+                    const remExt = m.remainingCredits?.exteriorWash ?? 0;
+                    const remInt = m.remainingCredits?.interiorCleaning ?? 0;
+                    return (
+                      <TouchableOpacity
+                        key={m._id}
+                        onPress={() => {
+                          setSelectedServices([]);
+                          setSelectedMembership(isSel ? null : m);
+                        }}
+                        style={[
+                          styles.stepsCard,
+                          { borderWidth: 1.5, borderColor: isSel ? '#F5820D' : '#E5E7EB', backgroundColor: isSel ? '#FFF7ED' : '#FFFFFF' },
+                        ]}
+                      >
+                        <View style={styles.rowBetween}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#F5820D' }}>{m.membershipId}</Text>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>Active</Text>
+                        </View>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 }}>
+                          {m.planSnapshot?.name || 'Car Wash Membership'}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
+                          Valid till {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : 'N/A'}
+                        </Text>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 6 }}>
+                          Remaining: {remExt} Exterior Wash • {remInt} Interior Cleaning
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              );
+            })()}
             <TouchableOpacity
-              style={[styles.primaryBtn, { marginTop: 10 }]}
+              style={[styles.primaryBtn, { marginTop: 14 }]}
+              onPress={() => {
+                if (selectedMembership) {
+                  setStep(6);
+                  return;
+                }
+                if (selectedServices.length === 0) {
+                  showAlert('Select Service', 'Please select at least one service or an active membership card.');
+                  return;
+                }
+                setStep(4);
+              }}
               onPress={() => {
                 if (selectedServices.length === 0) {
                   showAlert('Validation', 'Please select at least one service.');
@@ -875,8 +959,73 @@ export function ServiceRequestScreen({
               </View>
             </Modal>
 
+            <Text style={[styles.subHeading, { marginTop: 18 }]}>My Membership Cards</Text>
+            {(() => {
+              const activeCards = (myMemberships || []).filter((m) => {
+                const st = String(m.status || '').toLowerCase();
+                const rem = (m.remainingCredits?.exteriorWash || 0) + (m.remainingCredits?.interiorCleaning || 0);
+                const notExpired = !m.expiryDate || new Date(m.expiryDate).getTime() >= Date.now();
+                return st === 'active' && rem > 0 && notExpired;
+              });
+              if (activeCards.length === 0) {
+                return (
+                  <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 18 }]}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textSecondary }}>
+                      No Active Membership Cards Available
+                    </Text>
+                  </View>
+                );
+              }
+              return (
+                <View style={{ gap: 10 }}>
+                  {activeCards.map((m) => {
+                    const isSel = selectedMembership?._id === m._id;
+                    const remExt = m.remainingCredits?.exteriorWash ?? 0;
+                    const remInt = m.remainingCredits?.interiorCleaning ?? 0;
+                    return (
+                      <TouchableOpacity
+                        key={m._id}
+                        onPress={() => {
+                          setSelectedServices([]);
+                          setSelectedMembership(isSel ? null : m);
+                        }}
+                        style={[
+                          styles.stepsCard,
+                          { borderWidth: 1.5, borderColor: isSel ? '#F5820D' : '#E5E7EB', backgroundColor: isSel ? '#FFF7ED' : '#FFFFFF' },
+                        ]}
+                      >
+                        <View style={styles.rowBetween}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#F5820D' }}>{m.membershipId}</Text>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>Active</Text>
+                        </View>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 }}>
+                          {m.planSnapshot?.name || 'Car Wash Membership'}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 2 }}>
+                          Valid till {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : 'N/A'}
+                        </Text>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 6 }}>
+                          Remaining: {remExt} Exterior Wash • {remInt} Interior Cleaning
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              );
+            })()}
             <TouchableOpacity
-              style={[styles.primaryBtn, { marginTop: 10 }]}
+              style={[styles.primaryBtn, { marginTop: 14 }]}
+              onPress={() => {
+                if (selectedMembership) {
+                  setStep(6);
+                  return;
+                }
+                if (selectedServices.length === 0) {
+                  showAlert('Select Service', 'Please select at least one service or an active membership card.');
+                  return;
+                }
+                setStep(4);
+              }}
               onPress={() => {
                 if (!selectedSlot) {
                   showAlert('Validation', 'Please select an available time slot.');
@@ -939,8 +1088,68 @@ export function ServiceRequestScreen({
           </>
         )}
 
+        {/* Step 6: Booking Summary & Payment (or Membership Confirmation) */}
+        {step === 6 && selectedMembership && (
+          <>
+            <Text style={styles.subHeading}>Membership Booking Summary</Text>
+            <View style={[styles.stepsCard, { gap: 8 }]}>
+              <Text style={styles.summaryTitle}>
+                Plan: {selectedMembership.planSnapshot?.name || 'Car Wash Membership'}
+              </Text>
+              <Text style={styles.summaryMeta}>Membership ID: {selectedMembership.membershipId}</Text>
+              <Text style={styles.summaryMeta}>
+                Vehicle: {selectedVehicle?.regNumber || selectedVehicle?.reg} ({selectedVehicle?.model})
+              </Text>
+              <Text style={styles.summaryMeta}>Center: {selectedCenter?.name}</Text>
+              <Text style={styles.summaryMeta}>Payment Method: Membership Card</Text>
+              <View style={styles.divider} />
+              <View style={styles.rowBetween}>
+                <Text style={{ fontWeight: '800', fontSize: 15, color: COLORS.textPrimary }}>Amount Payable</Text>
+                <Text style={{ fontWeight: '900', fontSize: 17, color: '#059669' }}>₹0</Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+              <TouchableOpacity
+                style={[styles.primaryBtn, { flex: 1, backgroundColor: '#F3F4F6' }]}
+                onPress={() => setStep(3)}
+              >
+                <Text style={[styles.primaryBtnText, { color: COLORS.textPrimary }]}>Back</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, { flex: 2 }]}
+                disabled={submitting}
+                onPress={async () => {
+                  setSubmitting(true);
+                  try {
+                    const res = await apiClient.post('/membership-bookings', {
+                      membershipId: selectedMembership._id,
+                      vehicleId: selectedVehicle?._id || selectedVehicle?.id,
+                      franchiseId: selectedCenter?._id || selectedCenter?.id,
+                      serviceType: 'exterior_wash',
+                      bookingDate: selectedDate,
+                      bookingSlot: selectedSlot,
+                    });
+                    if (!res?.data?.success) {
+                      showAlert('Booking Failed', res?.data?.message || 'Unable to confirm membership booking.');
+                      return;
+                    }
+                    showAlert('Success', 'Membership Booking Confirmed Successfully!');
+                    onBack?.();
+                  } catch (e) {
+                    showAlert('Error', e?.response?.data?.message || 'Network error while confirming membership booking.');
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+              >
+                <Text style={styles.primaryBtnText}>{submitting ? 'Confirming...' : 'Confirm Booking'}</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
+
         {/* Step 6/6: Booking Summary & 25% Advance Payment */}
-        {step === 6 && (
+        {step === 6 && !selectedMembership && (
           <>
             <Text style={styles.subHeading}>6. Booking Summary &amp; 25% Payment</Text>
             <View style={[styles.stepsCard, { gap: 8 }]}>

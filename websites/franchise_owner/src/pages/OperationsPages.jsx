@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Search, CheckCircle2, XCircle, Wrench, Car, Users, Package, Eye, X, Phone, Mail, Ban, UserX, RotateCcw, AlertTriangle } from 'lucide-react';
+import { Plus, Search, CheckCircle2, XCircle, Wrench, Car, Users, Package, Eye, X, Phone, Mail, Ban, UserX, RotateCcw, AlertTriangle, LayoutGrid, List } from 'lucide-react';
 import { useFranchise } from '../store/franchiseStore';
 import TechnicianRegistrationModal from '../components/TechnicianRegistrationModal';
 
@@ -551,39 +551,349 @@ export function ScheduleManagementPage() {
 }
 
 export function VehicleManagementPage() {
-  const { data } = useFranchise();
+  const { data, loadingLive } = useFranchise();
   const [q, setQ] = useState('');
-  const list = data.bookings.filter((b) => !q || b.regNumber.toLowerCase().includes(q.toLowerCase()));
+  const [fuelFilter, setFuelFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [viewMode, setViewMode] = useState('grid');
+  const [selectedVehicle, setSelectedVehicle] = useState(null);
+
+  const vehicles = React.useMemo(() => {
+    const map = new Map();
+    (data.bookings || []).forEach((b) => {
+      const key = (b.regNumber || b.id || '').trim().toUpperCase();
+      if (!key) return;
+      if (!map.has(key)) {
+        map.set(key, {
+          ...b,
+          history: [b],
+        });
+      } else {
+        map.get(key).history.push(b);
+      }
+    });
+    return Array.from(map.values());
+  }, [data.bookings]);
+
+  const fuelOptions = React.useMemo(
+    () => Array.from(new Set(vehicles.map((v) => v.fuelType).filter(Boolean))),
+    [vehicles]
+  );
+  const statusOptions = React.useMemo(
+    () => Array.from(new Set(vehicles.map((v) => v.status).filter(Boolean))),
+    [vehicles]
+  );
+
+  const list = vehicles.filter((v) => {
+    const query = q.trim().toLowerCase();
+    const matchesQ =
+      !query ||
+      String(v.regNumber || '').toLowerCase().includes(query) ||
+      String(v.customerName || '').toLowerCase().includes(query) ||
+      String(v.vehicleBrand || '').toLowerCase().includes(query) ||
+      String(v.vehicleModel || '').toLowerCase().includes(query);
+    const matchesFuel = fuelFilter === 'all' || v.fuelType === fuelFilter;
+    const matchesStatus = statusFilter === 'all' || v.status === statusFilter;
+    return matchesQ && matchesFuel && matchesStatus;
+  });
+
+  const hasActiveFilters = Boolean(q.trim() || fuelFilter !== 'all' || statusFilter !== 'all');
+  const clearFilters = () => {
+    setQ('');
+    setFuelFilter('all');
+    setStatusFilter('all');
+  };
+
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold text-[#0F172A]">Vehicle Management</h1>
-      <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by Registration Number..." className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl font-semibold text-[#0F172A]">Vehicle Management</h1>
+            <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-100">
+              {vehicles.length} Registered
+            </span>
+          </div>
+          <p className="text-sm text-slate-500 mt-1">
+            Manage customer vehicles registered with your franchise.
+          </p>
+        </div>
       </div>
-      {list.length === 0 ? (
+
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search by Registration Number or Customer..."
+              className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-600"
+            />
+          </div>
+          <select
+            value={fuelFilter}
+            onChange={(e) => setFuelFilter(e.target.value)}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm text-slate-700"
+          >
+            <option value="all">All Fuel Types</option>
+            {fuelOptions.map((f) => (
+              <option key={f} value={f}>{f}</option>
+            ))}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm text-slate-700"
+          >
+            <option value="all">All Statuses</option>
+            {statusOptions.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="px-3 py-2 rounded-xl text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+
+        <div className="inline-flex items-center rounded-xl border border-gray-200 bg-white p-1 self-start lg:self-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode('grid')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+              viewMode === 'grid'
+                ? 'bg-blue-700 text-white'
+                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" /> Grid
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ml-1 ${
+              viewMode === 'list'
+                ? 'bg-blue-700 text-white'
+                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" /> List
+          </button>
+        </div>
+      </div>
+
+      {loadingLive && vehicles.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[300px] flex flex-col items-center justify-center p-8">
+          <div className="w-8 h-8 border-4 border-blue-700 border-t-transparent rounded-full animate-spin mb-3" />
+          <p className="text-sm text-slate-500">Loading registered vehicles...</p>
+        </div>
+      ) : list.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
           <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
             <Car className="w-7 h-7" strokeWidth={1.75} />
           </div>
           <h2 className="text-base font-semibold text-[#0F172A]">No Vehicles Found</h2>
           <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
-            {q
-              ? `No vehicles matched "${q}". Try a different registration number.`
+            {hasActiveFilters
+              ? 'No vehicles matched your current search or filters.'
               : 'There are currently no vehicle records available for this franchise. New vehicles will appear here once customers book a service.'}
           </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-4 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+      ) : viewMode === 'grid' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {list.map((b) => (
+            <div key={b.id} className="bg-white rounded-xl border border-gray-200 hover:shadow-md transition p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="bg-blue-50 text-blue-700 p-2 rounded-lg">
+                    <Car className="w-5 h-5" />
+                  </div>
+                  <span className="font-semibold text-blue-800 bg-blue-50 px-2.5 py-1 rounded-md text-xs tracking-wide font-mono">
+                    {b.regNumber}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-base font-bold text-gray-900">
+                    {b.vehicleBrand} {b.vehicleModel} ({b.fuelType})
+                  </h3>
+                  {b.status && (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium shrink-0">
+                      {b.status}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-3 space-y-1.5 text-sm text-gray-600">
+                  <p className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-gray-400 shrink-0" />
+                    <span className="truncate">Owner: {b.customerName}</span>
+                  </p>
+                  {b.mobile && (
+                    <p className="flex items-center gap-2">
+                      <Phone className="w-4 h-4 text-gray-400 shrink-0" />
+                      <span>{b.mobile}</span>
+                    </p>
+                  )}
+                  <p className="flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-gray-400 shrink-0" />
+                    <span className="truncate">Last: {b.serviceCategory}{b.date ? ` • ${b.date}` : ''}</span>
+                  </p>
+                </div>
+              </div>
+              <div className="border-t border-gray-100 pt-3 mt-4">
+                <button
+                  type="button"
+                  onClick={() => setSelectedVehicle(b)}
+                  className="w-full bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition"
+                >
+                  View Details
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {list.map((b) => (
-          <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-1.5">
-            <Car className="w-5 h-5 text-indigo-600" />
-            <p className="font-mono text-xs font-medium text-[#0F172A]">{b.regNumber}</p>
-            <h3 className="font-medium text-sm">{b.vehicleBrand} {b.vehicleModel} ({b.fuelType})</h3>
-            <p className="text-xs text-slate-500">Owner: {b.customerName} • Last: {b.serviceCategory}</p>
+        <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-gray-100 bg-slate-50 text-xs font-semibold text-gray-500 uppercase">
+                <th className="py-3 px-4">Vehicle & Reg No</th>
+                <th className="py-3 px-4">Fuel</th>
+                <th className="py-3 px-4">Owner & Contact</th>
+                <th className="py-3 px-4">Last Service</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 text-sm">
+              {list.map((b) => (
+                <tr key={b.id} className="hover:bg-gray-50/70 transition">
+                  <td className="py-3.5 px-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="bg-blue-50 text-blue-700 p-1.5 rounded-lg shrink-0">
+                        <Car className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="font-bold text-gray-900">{b.vehicleBrand} {b.vehicleModel}</div>
+                        <span className="font-mono text-xs font-semibold text-blue-800 bg-blue-50 px-2 py-0.5 rounded">
+                          {b.regNumber}
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-3.5 px-4 text-gray-600">{b.fuelType || 'N/A'}</td>
+                  <td className="py-3.5 px-4">
+                    <div className="font-medium text-gray-900">{b.customerName}</div>
+                    <div className="text-xs text-gray-500">{b.mobile || 'N/A'}</div>
+                  </td>
+                  <td className="py-3.5 px-4 text-gray-600">
+                    <div>{b.serviceCategory}</div>
+                    {b.date && <div className="text-xs text-gray-400">{b.date}</div>}
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
+                      {b.status || 'Completed'}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedVehicle(b)}
+                      className="bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium px-3.5 py-2 rounded-lg transition"
+                    >
+                      View Details
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {selectedVehicle && createPortal(
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setSelectedVehicle(null)}>
+          <div className="bg-white rounded-2xl border border-gray-200 max-w-lg w-full p-6 space-y-5 shadow-xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="bg-blue-50 text-blue-700 p-2.5 rounded-xl">
+                  <Car className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">
+                    {selectedVehicle.vehicleBrand} {selectedVehicle.vehicleModel}
+                  </h3>
+                  <span className="font-mono text-xs font-semibold text-blue-800 bg-blue-50 px-2.5 py-0.5 rounded">
+                    {selectedVehicle.regNumber}
+                  </span>
+                </div>
+              </div>
+              <button type="button" onClick={() => setSelectedVehicle(null)} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-gray-100 pt-4">
+              <div className="space-y-1.5 text-sm">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400">Vehicle Information</h4>
+                <p><span className="text-gray-500">Reg No:</span> <span className="font-medium text-gray-900">{selectedVehicle.regNumber}</span></p>
+                <p><span className="text-gray-500">Brand/Model:</span> <span className="font-medium text-gray-900">{selectedVehicle.vehicleBrand} {selectedVehicle.vehicleModel}</span></p>
+                <p><span className="text-gray-500">Fuel Type:</span> <span className="font-medium text-gray-900">{selectedVehicle.fuelType || 'N/A'}</span></p>
+              </div>
+              <div className="space-y-1.5 text-sm">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400">Customer Information</h4>
+                <p><span className="text-gray-500">Name:</span> <span className="font-medium text-gray-900">{selectedVehicle.customerName}</span></p>
+                <p><span className="text-gray-500">Mobile:</span> <span className="font-medium text-gray-900">{selectedVehicle.mobile || 'N/A'}</span></p>
+                {selectedVehicle.email && <p><span className="text-gray-500">Email:</span> <span className="font-medium text-gray-900">{selectedVehicle.email}</span></p>}
+              </div>
+            </div>
+
+            <div className="border-t border-gray-100 pt-4 space-y-2.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                Service History ({selectedVehicle.history?.length || 1})
+              </h4>
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {(selectedVehicle.history || [selectedVehicle]).map((h) => (
+                  <div key={h.id} className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-3 text-sm">
+                    <div>
+                      <div className="font-semibold text-gray-900">{h.serviceCategory}</div>
+                      <div className="text-xs text-gray-500">{h.date || 'N/A'}</div>
+                    </div>
+                    <div className="text-right">
+                      {h.amount != null && <div className="font-semibold text-gray-900">₹{h.amount}</div>}
+                      <span className="text-xs font-medium text-blue-700">{h.status || 'Completed'}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedVehicle(null)}
+                className="bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-4 py-2 rounded-lg transition"
+              >
+                Close
+              </button>
+            </div>
           </div>
-        ))}
-      </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -684,80 +994,357 @@ export function ServiceReportsPage() {
 export function CustomerManagementPage() {
   const { data } = useFranchise();
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+  const [filterBy, setFilterBy] = useState('all'); // 'all' | 'vehicles' | 'upcoming' | 'repeat'
+  const [sortBy, setSortBy] = useState('visits'); // 'visits' | 'name' | 'latest'
+
+  const customers = useMemo(() => {
+    const map = new Map();
+    (data.bookings || []).forEach((b) => {
+      const key = `${(b.customerName || 'Customer').trim().toLowerCase()}_${(b.mobile || b.email || '').trim()}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          name: b.customerName || 'Customer',
+          mobile: b.mobile || '—',
+          email: b.email || '—',
+          address: b.address || '',
+          bookings: [],
+          vehiclesMap: new Map(),
+        });
+      }
+      const entry = map.get(key);
+      entry.bookings.push(b);
+      if (b.regNumber || b.vehicleModel) {
+        const vKey = `${b.regNumber || ''}_${b.vehicleBrand || ''}_${b.vehicleModel || ''}`;
+        if (!entry.vehiclesMap.has(vKey)) {
+          entry.vehiclesMap.set(vKey, {
+            brand: b.vehicleBrand || '',
+            model: b.vehicleModel || 'Vehicle',
+            regNumber: b.regNumber || '—',
+            fuelType: b.fuelType || '—',
+          });
+        }
+      }
+    });
+
+    return Array.from(map.values()).map((c) => {
+      const sortedBookings = [...c.bookings].sort((a, b) =>
+        String(b.date || '').localeCompare(String(a.date || ''))
+      );
+      const completed = sortedBookings.filter((b) =>
+        ['completed', 'delivered'].includes(String(b.status || b.rawStatus || '').toLowerCase())
+      );
+      const upcoming = sortedBookings.filter((b) =>
+        ['pending', 'confirmed', 'accepted', 'in_progress', 'in progress'].includes(
+          String(b.status || b.rawStatus || '').toLowerCase()
+        )
+      );
+      const latest = sortedBookings[0] || {};
+      const lastCompleted = completed[0] || null;
+      return {
+        ...c,
+        vehicles: Array.from(c.vehiclesMap.values()),
+        totalVisits: c.bookings.length,
+        completedCount: completed.length,
+        upcomingCount: upcoming.length,
+        lastVisitDate: latest.date || '—',
+        lastServiceName: lastCompleted?.serviceName || latest.serviceName || 'General Service',
+        status: upcoming.length > 0 ? 'Active Booking' : completed.length > 0 ? 'Completed' : 'Registered',
+      };
+    });
+  }, [data.bookings]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let list = customers.filter((c) => {
+      const matchesQuery =
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.mobile.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.vehicles.some((v) => v.regNumber.toLowerCase().includes(q));
+      const matchesFilter =
+        filterBy === 'all' ||
+        (filterBy === 'vehicles' && c.vehicles.length > 0) ||
+        (filterBy === 'upcoming' && c.upcomingCount > 0) ||
+        (filterBy === 'repeat' && c.totalVisits > 1);
+      return matchesQuery && matchesFilter;
+    });
+
+    if (sortBy === 'name') {
+      list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+    } else if (sortBy === 'latest') {
+      list = [...list].sort((a, b) => String(b.lastVisitDate).localeCompare(String(a.lastVisitDate)));
+    } else {
+      list = [...list].sort((a, b) => b.totalVisits - a.totalVisits);
+    }
+    return list;
+  }, [customers, search, filterBy, sortBy]);
+
+  const initials = (name) =>
+    String(name || 'C')
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s) => s[0].toUpperCase())
+      .join('');
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold text-[#0F172A]">Customer Management</h1>
-      {data.bookings.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl font-semibold text-[#0F172A]">Customer Management</h1>
+              <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#2563EB] text-xs font-bold border border-blue-200">
+                {customers.length} {customers.length === 1 ? 'Customer' : 'Customers'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Manage your franchise customers and their vehicle service records.
+            </p>
+          </div>
+
+          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                viewMode === 'grid' ? 'bg-[#2563EB] text-white shadow-sm' : 'text-slate-600 hover:text-[#0F172A]'
+              }`}
+            >
+              Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                viewMode === 'list' ? 'bg-[#2563EB] text-white shadow-sm' : 'text-slate-600 hover:text-[#0F172A]'
+              }`}
+            >
+              List
+            </button>
+          </div>
+        </div>
+
+        {/* Search & Filters */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name, mobile, email, or vehicle reg..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+            />
+          </div>
+
+          <select
+            value={filterBy}
+            onChange={(e) => setFilterBy(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#0F172A] bg-white"
+          >
+            <option value="all">All Customers</option>
+            <option value="vehicles">With Vehicles</option>
+            <option value="upcoming">Upcoming Bookings</option>
+            <option value="repeat">Multiple Visits</option>
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-[#0F172A] bg-white"
+          >
+            <option value="visits">Sort: Most Visits</option>
+            <option value="latest">Sort: Latest Visit</option>
+            <option value="name">Sort: Name (A-Z)</option>
+          </select>
+
+          {(search || filterBy !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setFilterBy('all');
+              }}
+              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Empty State */}
+      {filteredCustomers.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[320px] flex flex-col items-center justify-center text-center p-8">
           <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
             <Users className="w-7 h-7" strokeWidth={1.75} />
           </div>
           <h2 className="text-base font-semibold text-[#0F172A]">No Customers Found</h2>
           <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
-            There are currently no customer records available for this franchise. New customers will appear here once they book a service or get added.
+            {customers.length === 0
+              ? 'There are currently no customer records available for this franchise. New customers will appear here once they book a service.'
+              : 'No customers match your current search or filter criteria.'}
           </p>
         </div>
-      ) : (
-      <div className="grid sm:grid-cols-2 gap-4">
-        {data.bookings.map((b) => {
-          const visits = data.bookings.filter((x) => x.customerName === b.customerName).length;
-          return (
-            <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center shrink-0">
-                    <Users className="w-4 h-4" strokeWidth={1.75} />
+      ) : viewMode === 'grid' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredCustomers.map((c) => {
+            const primaryVehicle = c.vehicles[0];
+            return (
+              <div
+                key={c.key}
+                className="bg-white rounded-2xl border border-slate-200 hover:border-blue-300 transition p-5 flex flex-col justify-between gap-4 shadow-sm"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-full bg-blue-50 text-[#2563EB] font-bold text-sm flex items-center justify-center shrink-0 border border-blue-100">
+                        {initials(c.name)}
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-sm text-[#0F172A]">{c.name}</h3>
+                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                          {c.totalVisits} {c.totalVisits === 1 ? 'Visit' : 'Visits'}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#2563EB]">
+                      {c.status}
+                    </span>
                   </div>
-                  <div>
+
+                  <div className="space-y-1 text-xs text-slate-600">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-sm text-[#0F172A]">{b.customerName}</h3>
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
-                        {visits} {visits === 1 ? 'Visit' : 'Visits'}
+                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                      <span>{c.mobile}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">{c.email}</span>
+                    </div>
+                  </div>
+
+                  {primaryVehicle && (
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A] truncate">
+                        <Car className="w-3.5 h-3.5 text-[#2563EB] shrink-0" strokeWidth={1.75} />
+                        {primaryVehicle.brand} {primaryVehicle.model}
                       </span>
+                      <span className="font-mono text-[11px] text-slate-600 shrink-0">
+                        {primaryVehicle.regNumber}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-slate-500">
+                    <div>
+                      <span className="block text-slate-400">Last Service</span>
+                      <span className="font-semibold text-[#0F172A] truncate block">{c.lastServiceName}</span>
+                    </div>
+                    <div>
+                      <span className="block text-slate-400">Last Visit</span>
+                      <span className="font-semibold text-[#0F172A]">{c.lastVisitDate}</span>
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCustomer(b)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F172A]"
-                >
-                  <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  View
-                </button>
-              </div>
 
-              <div className="flex flex-wrap gap-3 text-xs text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
-                  {b.mobile}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
-                  {b.email}
-                </span>
+                <div className="flex items-center gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCustomer(c)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    View Details
+                  </button>
+                  {c.mobile && c.mobile !== '—' && (
+                    <a
+                      href={`tel:${c.mobile}`}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F172A]"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-[#2563EB]" strokeWidth={1.75} />
+                      Call
+                    </a>
+                  )}
+                </div>
               </div>
-
-              <div className="pt-2 border-t border-slate-100">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-[#1E293B]">
-                  <Car className="w-3.5 h-3.5 text-[#2563EB]" strokeWidth={1.75} />
-                  {b.vehicleBrand} {b.vehicleModel} • {b.regNumber}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 uppercase text-[11px]">
+                <th className="py-3 px-4 font-semibold">Customer</th>
+                <th className="py-3 px-4 font-semibold">Contact</th>
+                <th className="py-3 px-4 font-semibold">Vehicles</th>
+                <th className="py-3 px-4 font-semibold">Total Visits</th>
+                <th className="py-3 px-4 font-semibold">Last Visit</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredCustomers.map((c) => (
+                <tr key={c.key} className="hover:bg-slate-50/80 transition-colors">
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-blue-50 text-[#2563EB] font-bold text-xs flex items-center justify-center shrink-0">
+                        {initials(c.name)}
+                      </div>
+                      <span className="font-bold text-[#0F172A]">{c.name}</span>
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-slate-600">
+                    <div className="font-medium text-[#0F172A]">{c.mobile}</div>
+                    <div className="text-[11px] text-slate-500">{c.email}</div>
+                  </td>
+                  <td className="py-3 px-4 font-semibold text-[#0F172A]">{c.vehicles.length}</td>
+                  <td className="py-3 px-4 font-semibold text-[#0F172A]">{c.totalVisits}</td>
+                  <td className="py-3 px-4 text-slate-600">{c.lastVisitDate}</td>
+                  <td className="py-3 px-4">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-[#2563EB]">
+                      {c.status}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCustomer(c)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      View Details
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
+      {/* Customer Details Modal */}
       {selectedCustomer && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-lg font-bold text-[#0F172A]">{selectedCustomer.customerName}</h3>
-                <p className="text-xs text-slate-500">{selectedCustomer.mobile} • {selectedCustomer.email}</p>
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-full bg-blue-50 text-[#2563EB] font-bold flex items-center justify-center">
+                  {initials(selectedCustomer.name)}
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-[#0F172A]">{selectedCustomer.name}</h3>
+                  <p className="text-xs text-slate-500">
+                    {selectedCustomer.mobile} • {selectedCustomer.email}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -770,28 +1357,57 @@ export function CustomerManagementPage() {
 
             <div className="space-y-2 text-xs">
               <p className="font-bold text-[#0F172A] uppercase tracking-wider text-[11px]">
-                Registered Vehicles
+                Registered Vehicles ({selectedCustomer.vehicles.length})
               </p>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                <span className="font-semibold text-[#0F172A]">
-                  {selectedCustomer.vehicleBrand} {selectedCustomer.vehicleModel}
-                </span>
-                <span className="font-mono text-slate-600">{selectedCustomer.regNumber}</span>
-              </div>
+              {selectedCustomer.vehicles.length === 0 ? (
+                <p className="text-slate-500 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  No vehicles registered.
+                </p>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {selectedCustomer.vehicles.map((v, i) => (
+                    <div
+                      key={i}
+                      className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between"
+                    >
+                      <span className="font-semibold text-[#0F172A]">
+                        {v.brand} {v.model}
+                      </span>
+                      <span className="font-mono text-slate-600">{v.regNumber}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2 text-xs">
               <p className="font-bold text-[#0F172A] uppercase tracking-wider text-[11px]">
-                Service & Booking History
+                Booking &amp; Service History ({selectedCustomer.bookings.length})
               </p>
-              <div className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <p className="font-semibold text-[#0F172A]">{selectedCustomer.serviceName || 'General Service'}</p>
-                  <p className="text-slate-500">{selectedCustomer.date} • {selectedCustomer.id}</p>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-semibold text-[#0F172A]">
-                  {selectedCustomer.status}
-                </span>
+              <div className="space-y-2">
+                {selectedCustomer.bookings.map((b) => (
+                  <div
+                    key={b.id}
+                    className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="font-semibold text-[#0F172A]">{b.serviceName || 'General Service'}</p>
+                      <p className="text-slate-500">
+                        {b.date} • {b.id} • {b.vehicleBrand} {b.vehicleModel} ({b.regNumber})
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 font-semibold text-[#0F172A] block">
+                        {b.status}
+                      </span>
+                      {b.amount > 0 && (
+                        <span className="text-[11px] font-bold text-[#2563EB] mt-1 block">
+                          ₹{Number(b.amount).toLocaleString('en-IN')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

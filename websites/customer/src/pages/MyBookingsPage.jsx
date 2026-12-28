@@ -24,12 +24,6 @@ import { useCustomer } from '../context/CustomerContext';
 
 const STATUS_TABS = [
   'All',
-  'Upcoming',
-  'Pending',
-  'Confirmed',
-  'In Progress',
-  'Completed',
-  'Cancelled',
 ];
 
 const TRACKING_STAGES = [
@@ -226,7 +220,9 @@ export default function MyBookingsPage() {
       const matchesType =
         bookingTypeFilter === 'All Bookings' ||
         (bookingTypeFilter === 'Regular Services'
-          ? b.bookingType !== 'emergency'
+          ? b.bookingType !== 'emergency' && b.bookingType !== 'membership' && !b.isMembershipBooking
+          : bookingTypeFilter === 'Membership Bookings'
+          ? b.bookingType === 'membership' || b.isMembershipBooking === true || Boolean(b.membershipId)
           : b.bookingType === 'emergency');
       const matchesTab =
         activeTab === 'All' ||
@@ -520,24 +516,9 @@ export default function MyBookingsPage() {
 
         {/* Filter Tabs & Search */}
         <div className="bg-white rounded-2xl border border-[#EBEBEB] p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
-              {STATUS_TABS.map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${activeTab === tab
-                    ? 'bg-[#E5091B] text-white'
-                    : 'bg-[#F5F5F5] text-[#555555] hover:bg-[#EBEBEB]'
-                    }`}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
-
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <div className="flex flex-wrap gap-1.5">
-              {['All Bookings', 'Regular Services', 'Emergency / SOS'].map((type) => (
+              {['All Bookings', 'Regular Services', 'Emergency / SOS', 'Membership Bookings'].map((type) => (
                 <button
                   key={type}
                   onClick={() => setBookingTypeFilter(type)}
@@ -652,6 +633,11 @@ export default function MyBookingsPage() {
                         {b.bookingType === 'emergency' && (
                           <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E5091B] text-white">
                             Emergency / SOS
+                          </span>
+                        )}
+                        {(b.bookingType === 'membership' || b.isMembershipBooking === true || Boolean(b.membershipId)) && (
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
+                            Membership Wash
                           </span>
                         )}
                         <span
@@ -852,6 +838,20 @@ export default function MyBookingsPage() {
                   </div>
 
                   <div className="p-6 space-y-6">
+                    {(detailBooking.bookingType === 'membership' || detailBooking.isMembershipBooking || detailBooking.membershipId) && (
+                      <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 text-xs space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-extrabold uppercase tracking-wider text-amber-800">Membership Wash Booking</span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-amber-200/70 text-amber-900 font-bold">Covered by Membership</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-slate-700">
+                          <p><strong>Membership ID:</strong> {detailBooking.membershipId || 'N/A'}</p>
+                          <p><strong>Plan Name:</strong> {detailBooking.membershipPlanName || 'Car Wash Membership'}</p>
+                          <p><strong>Payment Type:</strong> Covered by Membership</p>
+                          <p><strong>Payment Amount:</strong> ₹0 (Membership Covered)</p>
+                        </div>
+                      </div>
+                    )}
                     {/* 6-Stage Service Tracker */}
                     {detailBooking.status !== 'Cancelled' && (() => {
                       const hasTech = Boolean(

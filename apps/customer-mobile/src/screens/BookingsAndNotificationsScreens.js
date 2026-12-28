@@ -204,6 +204,13 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
                 </View>
 
                 <Text style={styles.dateText}>{b.date} • {b.time}</Text>
+                {(b.bookingType === 'membership' || b.isMembershipBooking || b.membershipId) && (
+                  <View style={{ alignSelf: 'flex-start', backgroundColor: '#FFF7ED', borderColor: '#FDBA74', borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4 }}>
+                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#C2410C' }}>
+                      Membership Wash{b.membershipId ? ` • ${b.membershipId}` : ''}
+                    </Text>
+                  </View>
+                )}
                 <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.textPrimary, marginTop: 4 }}>
                   {b.service || b.serviceName}
                 </Text>
@@ -214,16 +221,29 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
 
                 {/* Payment Summary */}
                 <View style={{ backgroundColor: '#F8FAFC', borderRadius: 12, padding: 10, marginTop: 10, gap: 4, borderWidth: 1, borderColor: COLORS.border }}>
-                  <View style={styles.rowBetween}>
-                    <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>Total: ₹{totalAmt} • Advance: ₹{advAmt}</Text>
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: b.paymentStatus === 'Fully Paid' ? COLORS.success : COLORS.primary }}>
-                      {b.paymentStatus || 'Advance Paid'}
-                    </Text>
-                  </View>
-                  {remAmt > 0 && !isCancelled && (
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textPrimary }}>
-                      Remaining Balance: ₹{remAmt}
-                    </Text>
+                  {(b.bookingType === 'membership' || b.isMembershipBooking || b.membershipId) ? (
+                    <View style={styles.rowBetween}>
+                      <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
+                        {b.membershipPlanName || 'Car Wash Membership'}
+                      </Text>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.success }}>
+                        Covered by Membership (₹0)
+                      </Text>
+                    </View>
+                  ) : (
+                    <>
+                      <View style={styles.rowBetween}>
+                        <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>Total: ₹{totalAmt} • Advance: ₹{advAmt}</Text>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: b.paymentStatus === 'Fully Paid' ? COLORS.success : COLORS.primary }}>
+                          {b.paymentStatus || 'Advance Paid'}
+                        </Text>
+                      </View>
+                      {remAmt > 0 && !isCancelled && (
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textPrimary }}>
+                          Remaining Balance: ₹{remAmt}
+                        </Text>
+                      )}
+                    </>
                   )}
                 </View>
 

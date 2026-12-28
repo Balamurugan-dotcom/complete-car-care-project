@@ -26,11 +26,10 @@ const NAV_ITEMS = [
   { to: '/jobs', label: 'My Jobs', icon: Wrench },
   { to: '/schedule', label: 'Schedule', icon: Calendar },
   { to: '/reports', label: 'Job Reports', icon: FileText },
-  { to: '/earnings', label: 'Earnings', icon: IndianRupee },
-  { to: '/reviews', label: 'Ratings', icon: Star },
   { to: '/notifications', label: 'Alerts', icon: Bell },
   { to: '/support', label: 'Help', icon: HelpCircle },
   { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/profile', label: 'Profile', icon: User },
 ];
 
 export default function TechLayout() {
@@ -98,7 +97,7 @@ export default function TechLayout() {
                 to={item.to}
                 onClick={() => setSidebarOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[15px] font-medium transition-colors ${
                     isActive
                       ? 'bg-[#0D9488] text-white'
                       : 'text-[#1F2937] dark:text-slate-200 hover:bg-[#D1FAE5]/70 dark:hover:bg-slate-800'
@@ -107,8 +106,8 @@ export default function TechLayout() {
               >
                 {({ isActive }) => (
                   <>
-                    <span className="flex items-center gap-2.5">
-                      <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#334155] dark:text-slate-400'}`} strokeWidth={1.75} />
+                    <span className="flex items-center gap-3">
+                      <Icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-[#334155] dark:text-slate-400'}`} strokeWidth={1.75} />
                       {item.label}
                     </span>
                     {item.to === '/notifications' && unread > 0 && (
@@ -129,9 +128,9 @@ export default function TechLayout() {
               logout();
               navigate('/login');
             }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white text-red-600 hover:bg-red-600 hover:text-white active:bg-red-600 active:text-white transition-colors"
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[15px] font-medium bg-white text-red-600 hover:bg-red-600 hover:text-white active:bg-red-600 active:text-white transition-colors"
           >
-            <LogOut className="w-4 h-4" strokeWidth={1.75} /> Logout
+            <LogOut className="w-5 h-5" strokeWidth={1.75} /> Logout
           </button>
         </div>
       </aside>

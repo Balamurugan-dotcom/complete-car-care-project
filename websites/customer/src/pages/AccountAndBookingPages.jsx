@@ -143,6 +143,30 @@ export function LoginPage() {
           <p className="text-sm text-slate-200 border-l-2 border-[#E5091B] pl-3">
             Your Car, Our Care. Always at Your Service.
           </p>
+          <div className="mt-8 space-y-4 max-w-md">
+            {[
+              {
+                title: 'Instant Service Booking',
+                desc: 'Schedule maintenance, repairs, and detailing in seconds.',
+              },
+              {
+                title: 'Real-Time Service Tracking',
+                desc: 'View live repair updates and digital inspection reports.',
+              },
+              {
+                title: '24/7 Roadside Assistance',
+                desc: 'Access immediate towing and emergency support anytime.',
+              },
+            ].map((item) => (
+              <div key={item.title} className="flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-[#E5091B] shrink-0 mt-0.5" strokeWidth={2} />
+                <div>
+                  <h3 className="text-base font-semibold text-white">{item.title}</h3>
+                  <p className="text-sm text-gray-300">{item.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -239,29 +263,39 @@ export function LoginPage() {
                 }}
                 className="space-y-4"
               >
-                <input
-                  value={identifier}
-                  onChange={(e) => {
-                    setIdentifier(e.target.value);
-                    if (loginError) setLoginError('');
-                  }}
-                  placeholder="Registered Email or 10-digit Mobile"
-                  className="w-full px-4 py-2.5 rounded-xl border text-sm"
-                />
-                <div className="relative">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Email or Phone Number
+                  </label>
                   <input
-                    type={show ? 'text' : 'password'}
-                    value={password}
+                    value={identifier}
                     onChange={(e) => {
-                      setPassword(e.target.value);
+                      setIdentifier(e.target.value);
                       if (loginError) setLoginError('');
                     }}
-                    placeholder="Password"
-                    className="w-full px-4 py-2.5 rounded-xl border text-sm pr-10"
+                    placeholder="Registered Email or 10-digit Mobile"
+                    className="w-full px-4 py-2.5 rounded-xl border text-sm"
                   />
-                  <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                    {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={show ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (loginError) setLoginError('');
+                      }}
+                      placeholder="Password"
+                      className="w-full px-4 py-2.5 rounded-xl border text-sm pr-10"
+                    />
+                    <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
+                      {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <span />
@@ -428,6 +462,30 @@ export function RegisterPage() {
           <p className="text-sm text-slate-200 border-l-2 border-[#E5091B] pl-3">
             Your Car, Our Care. Always at Your Service.
           </p>
+          <div className="mt-8 space-y-4 max-w-md">
+            {[
+              {
+                title: 'Instant Service Booking',
+                desc: 'Schedule maintenance, repairs, and detailing in seconds.',
+              },
+              {
+                title: 'Real-Time Service Tracking',
+                desc: 'View live repair updates and digital inspection reports.',
+              },
+              {
+                title: '24/7 Roadside Assistance',
+                desc: 'Access immediate towing and emergency support anytime.',
+              },
+            ].map((item) => (
+              <div key={item.title} className="flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-[#E5091B] shrink-0 mt-0.5" strokeWidth={2} />
+                <div>
+                  <h3 className="text-base font-semibold text-white">{item.title}</h3>
+                  <p className="text-sm text-gray-300">{item.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -2105,6 +2163,9 @@ export function BookServicePage() {
     fetchFranchisesByPincode,
     createBooking,
     selectedCenterId,
+    myMemberships,
+    authToken,
+    token: ctxToken,
   } = useCustomer();
 
   const catalogList = liveCatalog.length > 0
@@ -2198,6 +2259,7 @@ export function BookServicePage() {
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(null);
+  const [selectedMembership, setSelectedMembership] = useState(null);
 
   useEffect(() => {
     if (!vehId && vehicles[0]?.id) setVehId(vehicles[0].id);
@@ -2634,45 +2696,108 @@ export function BookServicePage() {
             )}
 
             {step === 3 && (
-              loadingWorkshopServices ? (
-                <div className="py-10 text-center text-sm text-slate-500">Loading approved services for this workshop...</div>
-              ) : workshopServices.length === 0 ? (
-                <div className="bg-slate-50 rounded-2xl border border-slate-200 p-8 text-center space-y-3 mt-2">
-                  <p className="text-sm font-semibold text-[#171717]">No approved services available for this service center yet</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSrvIds([]);
-                      setStep(2);
-                    }}
-                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#171717]"
-                  >
-                    &larr; Choose Another Workshop
-                  </button>
-                </div>
-              ) : (
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-2">
-                {workshopServices.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSrvIds((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]))}
-                    className={`p-4 rounded-xl border flex flex-col justify-between text-left transition-all ${srvIds.includes(s.id) ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
-                  >
-                    <div>
-                      <img
-                        src={s.image || '/images/service-center.jpg'}
-                        alt={s.name}
-                        className="w-full h-28 object-cover rounded-lg mb-3 border border-slate-100"
-                      />
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{s.category || 'Car Care'}</span>
-                      <p className="font-semibold text-sm text-[#171717] mt-0.5">{s.name}</p>
+              <div className="space-y-6 pt-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#171717] mb-2">Option A: Regular Services</h3>
+                  {loadingWorkshopServices ? (
+                    <div className="py-10 text-center text-sm text-slate-500">Loading approved services for this workshop...</div>
+                  ) : workshopServices.length === 0 ? (
+                    <div className="bg-slate-50 rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+                      <p className="text-sm font-semibold text-[#171717]">No approved services available for this service center yet</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSrvIds([]);
+                          setStep(2);
+                        }}
+                        className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#171717]"
+                      >
+                        &larr; Choose Another Workshop
+                      </button>
                     </div>
-                    <span className="font-bold font-mono text-sm text-[#E5091B] mt-3 tabular-nums">₹{Number(s.price).toLocaleString('en-IN')}</span>
-                  </button>
-                ))}
+                  ) : (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                      {workshopServices.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedMembership(null);
+                            setSrvIds((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]));
+                          }}
+                          className={`p-4 rounded-xl border flex flex-col justify-between text-left transition-all ${srvIds.includes(s.id) ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                        >
+                          <div>
+                            <img
+                              src={s.image || '/images/service-center.jpg'}
+                              alt={s.name}
+                              onError={(e) => { e.currentTarget.src = '/images/service-center.jpg'; }}
+                              className="w-full h-28 object-cover rounded-lg mb-3 border border-slate-100"
+                            />
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{s.category || 'Car Care'}</span>
+                            <p className="font-semibold text-sm text-[#171717] mt-0.5">{s.name}</p>
+                          </div>
+                          <span className="font-bold font-mono text-sm text-[#E5091B] mt-3 tabular-nums">₹{Number(s.price).toLocaleString('en-IN')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-200 pt-5">
+                  <h3 className="text-sm font-bold text-[#171717] mb-2">Option B: My Membership Cards</h3>
+                  {(() => {
+                    const activeCards = (myMemberships || []).filter((m) => {
+                      const st = String(m.status || '').toLowerCase();
+                      const rem = (m.remainingCredits?.exteriorWash || 0) + (m.remainingCredits?.interiorCleaning || 0);
+                      const notExpired = !m.expiryDate || new Date(m.expiryDate).getTime() >= Date.now();
+                      return st === 'active' && rem > 0 && notExpired;
+                    });
+                    if (activeCards.length === 0) {
+                      return (
+                        <div className="bg-slate-50 rounded-xl border border-dashed border-slate-200 p-5 text-center space-y-2">
+                          <p className="text-xs font-semibold text-slate-600">No Active Membership Cards Available</p>
+                          <Link to="/dashboard" className="inline-block text-xs font-semibold text-[#E5091B] hover:underline">
+                            Explore Membership Plans &rarr;
+                          </Link>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="grid sm:grid-cols-2 gap-3.5">
+                        {activeCards.map((m) => {
+                          const isSel = selectedMembership?._id === m._id;
+                          const remExt = m.remainingCredits?.exteriorWash ?? 0;
+                          const remInt = m.remainingCredits?.interiorCleaning ?? 0;
+                          return (
+                            <button
+                              key={m._id}
+                              type="button"
+                              onClick={() => {
+                                setSrvIds([]);
+                                setSelectedMembership(isSel ? null : m);
+                              }}
+                              className={`p-4 rounded-xl border text-left transition-all ${isSel ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300 bg-white'}`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-mono font-bold text-[#E5091B]">{m.membershipId}</span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">Active</span>
+                              </div>
+                              <p className="font-bold text-sm text-[#171717] mt-1">{m.planSnapshot?.name || 'Car Wash Membership'}</p>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                {customer?.name} • Valid till {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : 'N/A'}
+                              </p>
+                              <p className="text-xs font-semibold text-slate-700 mt-2">
+                                Remaining: {remExt} Exterior Wash • {remInt} Interior Cleaning
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
-              )
             )}
 
             {step === 2 && (
@@ -3487,20 +3612,70 @@ export function BookServicePage() {
 
           {step < 7 && (
             <div className="flex justify-between pt-3 border-t border-slate-100">
-              <button disabled={step === 1} onClick={() => setStep((s) => s - 1)} className="px-4 py-2 rounded-xl border text-xs font-semibold disabled:opacity-40"><ArrowLeft className="w-3.5 h-3.5 inline mr-1" /> Back</button>
-              {step < 6 && !(step === 2 && !ctrId) && !(step === 3 && (workshopServices.length === 0 || srvIds.length === 0)) ? (
+              <button
+                disabled={step === 1}
+                onClick={() => setStep((s) => (s === 6 && selectedMembership ? 3 : s - 1))}
+                className="px-4 py-2 rounded-xl border text-xs font-semibold disabled:opacity-40"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 inline mr-1" /> Back
+              </button>
+              {step < 6 && !(step === 2 && !ctrId) && !(step === 3 && !selectedMembership && (workshopServices.length === 0 || srvIds.length === 0)) ? (
                 <button
-                  disabled={(step === 2 && !ctrId) || (step === 3 && (workshopServices.length === 0 || srvIds.length === 0))}
+                  disabled={(step === 2 && !ctrId) || (step === 3 && !selectedMembership && (workshopServices.length === 0 || srvIds.length === 0))}
                   onClick={() => {
                     if (step === 2 && !ctrId) return;
-                    if (step === 3 && (workshopServices.length === 0 || srvIds.length === 0)) return;
+                    if (step === 3 && !selectedMembership && (workshopServices.length === 0 || srvIds.length === 0)) return;
+                    if (step === 3 && selectedMembership) {
+                      setStep(6);
+                      return;
+                    }
                     setStep((s) => s + 1);
                   }}
                   className="px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold disabled:opacity-40"
                 >
                   Continue <ArrowRight className="w-3.5 h-3.5 inline ml-1" />
                 </button>
-              ) : step < 6 ? null : (
+              ) : step < 6 ? null : selectedMembership ? (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={async () => {
+                    setSubmitting(true);
+                    try {
+                      const bearer = ctxToken || authToken || localStorage.getItem('cccp_customer_token') || localStorage.getItem('token') || '';
+                      const res = await fetch('/api/v1/membership-bookings', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+                        },
+                        body: JSON.stringify({
+                          membershipId: selectedMembership._id,
+                          vehicleId: vehId,
+                          franchiseId: ctrId,
+                          serviceType: 'exterior_wash',
+                          bookingDate: date,
+                          bookingSlot: slot,
+                        }),
+                      });
+                      const json = await res.json().catch(() => null);
+                      if (!res.ok || !json?.success) {
+                        window.alert(json?.message || 'Failed to confirm membership booking');
+                        return;
+                      }
+                      setConfirmed(json.data);
+                      setStep(7);
+                    } catch {
+                      window.alert('Network error while confirming membership booking');
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
+                  className="px-5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {submitting ? 'Confirming...' : 'Confirm Booking'} <ArrowRight className="w-3.5 h-3.5 inline ml-1" />
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => setStep(7)}

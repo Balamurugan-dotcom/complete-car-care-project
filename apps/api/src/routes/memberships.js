@@ -411,6 +411,21 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
       bookingStatus: 'Pending',
     });
 
+    const creditField = req.body.serviceType === 'interior_cleaning' ? 'interiorCleaning' : 'exteriorWash';
+    const updatedMem = await Membership.findOneAndUpdate(
+      { _id: mem._id, status: 'Active', [`remainingCredits.${creditField}`]: { $gt: 0 } },
+      { $inc: { [`remainingCredits.${creditField}`]: -1, [`usedCredits.${creditField}`]: 1 } },
+      { new: true }
+    );
+    if (updatedMem) {
+      emitRealtimeEvent({
+        event: 'membership.balance.updated',
+        data: updatedMem,
+        userIds: [booking.customerId],
+        roles: ['franchise_owner', 'service_sup', 'admin'],
+      });
+    }
+
     if (franchiseId) {
       const fr = await Franchise.findById(franchiseId).select('ownerId').lean().catch(() => null);
       if (fr?.ownerId) {
@@ -448,6 +463,44 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
     return ok(res, 'Membership booking created', booking, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to create membership booking', 500);
+  }
+});
+
+router.post('/membership-bookings/:id/cancel', verifyJWT, authorizeRoles('customer', 'franchise_owner', 'service_sup', 'admin'), async (req, res) => {
+  try {
+    const booking = await MembershipBooking.findById(req.params.id);
+    if (!booking) return fail(res, 'Membership booking not found', 404);
+    if (req.user.role === 'customer' && String(booking.customerId) !== String(req.user._id)) {
+      return fail(res, 'Unauthorized', 403);
+    }
+    if (booking.bookingStatus === 'Cancelled' || booking.status === 'Cancelled') {
+      return fail(res, 'Booking is already cancelled', 400);
+    }
+    if (booking.bookingStatus === 'Completed' || booking.status === 'Completed') {
+      return fail(res, 'Completed bookings cannot be cancelled', 400);
+    }
+
+    booking.bookingStatus = 'Cancelled';
+    booking.status = 'Cancelled';
+    await booking.save();
+
+    const creditField = booking.serviceType === 'interior_cleaning' ? 'interiorCleaning' : 'exteriorWash';
+    const updatedMem = await Membership.findOneAndUpdate(
+      { _id: booking.membershipId },
+      { $inc: { [`remainingCredits.${creditField}`]: 1, [`usedCredits.${creditField}`]: -1 } },
+      { new: true }
+    );
+    if (updatedMem) {
+      emitRealtimeEvent({
+        event: 'membership.balance.updated',
+        data: updatedMem,
+        userIds: [booking.customerId],
+        roles: ['franchise_owner', 'service_sup', 'admin'],
+      });
+    }
+    return ok(res, 'Membership booking cancelled and 1 wash restored', { booking, membership: updatedMem });
+  } catch (err) {
+    return fail(res, err.message || 'Failed to cancel membership booking', 500);
   }
 });
 

@@ -1,6 +1,31 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { CreditCard, Plus, Edit3, CheckCircle2, XCircle, RefreshCw, X } from 'lucide-react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { CreditCard, Plus, Edit3, CheckCircle2, XCircle, RefreshCw, X, Search, Eye } from 'lucide-react';
 import { api } from '@cccp/shared-ui';
+
+function getToken() {
+  const rawKeys = [
+    sessionStorage.getItem('cccp_admin_session_v2'),
+    localStorage.getItem('cccp_admin_session_v2'),
+    localStorage.getItem('cccp_admin_token'),
+    localStorage.getItem('cccp_token'),
+    localStorage.getItem('token'),
+  ];
+  for (const val of rawKeys) {
+    if (!val) continue;
+    if (val.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(val);
+        if (parsed?.token) return parsed.token;
+        if (parsed?.accessToken) return parsed.accessToken;
+      } catch {
+        continue;
+      }
+    } else {
+      return val;
+    }
+  }
+  return '';
+}
 
 export function MembershipAdminPanel({ role = 'admin' }) {
   const [plans, setPlans] = useState([]);
@@ -9,8 +34,11 @@ export function MembershipAdminPanel({ role = 'admin' }) {
   const [redemptions, setRedemptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('plans');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [editingPlan, setEditingPlan] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [detailMembership, setDetailMembership] = useState(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -32,12 +60,16 @@ export function MembershipAdminPanel({ role = 'admin' }) {
     setLoading(true);
     setErr('');
     try {
-      const [pJson, bJson, mJson, rJson] = await Promise.all([
+      const [pRes, bRes, mRes, rRes] = await Promise.all([
         api.get('/admin/membership-plans').catch(() => null),
         api.get('/supervisor/membership-bookings').catch(() => null),
         api.get('/admin/memberships').catch(() => null),
         api.get('/admin/membership-redemptions').catch(() => null),
       ]);
+      const pJson = pRes?.success !== undefined ? pRes : pRes?.data;
+      const bJson = bRes?.success !== undefined ? bRes : bRes?.data;
+      const mJson = mRes?.success !== undefined ? mRes : mRes?.data;
+      const rJson = rRes?.success !== undefined ? rRes : rRes?.data;
       if (pJson?.success) setPlans(Array.isArray(pJson.data) ? pJson.data : []);
       if (bJson?.success) setBookings(Array.isArray(bJson.data) ? bJson.data : []);
       if (mJson?.success) setMemberships(Array.isArray(mJson.data) ? mJson.data : []);
@@ -93,6 +125,7 @@ export function MembershipAdminPanel({ role = 'admin' }) {
     setErr('');
     setMsg('');
     try {
+      const token = getToken();
       const payload = {
         name: form.name.trim(),
         description: form.description.trim(),
@@ -107,9 +140,11 @@ export function MembershipAdminPanel({ role = 'admin' }) {
         isActive: Boolean(form.isActive),
         termsAndConditions: form.termsAndConditions,
       };
-      const json = editingPlan
-        ? await api.put(`/admin/membership-plans/${editingPlan._id}`, payload)
-        : await api.post('/admin/membership-plans', payload);
+      const url = editingPlan
+        ? `/admin/membership-plans/${editingPlan._id}`
+        : '/admin/membership-plans';
+      const res = editingPlan ? await api.put(url, payload) : await api.post(url, payload);
+      const json = res?.success !== undefined ? res : res?.data;
       if (!json?.success) {
         setErr(json?.message || 'Failed to save plan');
         return;
@@ -117,29 +152,45 @@ export function MembershipAdminPanel({ role = 'admin' }) {
       setModalOpen(false);
       setMsg(editingPlan ? 'Membership plan updated.' : 'Membership plan created.');
       await loadAll();
-    } catch (e2) {
-      setErr(e2?.message || 'Network error while saving plan.');
+    } catch {
+      setErr('Network error while saving plan.');
     } finally {
       setSaving(false);
     }
   };
 
   const togglePlanStatus = async (p) => {
-    await api.patch(`/admin/membership-plans/${p._id}/status`, { isActive: !p.isActive });
-    await loadAll();
+    if (p.isActive && !window.confirm(`Deactivate "${p.name}"? Customers will no longer be able to purchase this plan, though existing memberships remain valid.`)) {
+      return;
+    }
+    setErr('');
+    setMsg('');
+    try {
+      const res = await api.patch(`/admin/membership-plans/${p._id}/status`, { isActive: !p.isActive });
+      const json = res?.success !== undefined ? res : res?.data;
+      if (!json?.success) {
+        setErr(json?.message || 'Failed to update plan status.');
+        return;
+      }
+      setMsg(`Plan "${p.name}" ${!p.isActive ? 'activated' : 'deactivated'} successfully.`);
+      await loadAll();
+    } catch (e) {
+      setErr(e?.message || 'Failed to update plan status.');
+    }
   };
 
   const approveBooking = async (b) => {
-    try {
-      const json = await api.post(`/membership-bookings/${b._id}/approve`);
-      if (json?.success) {
-        setMsg(`Approved ${b.bookingId} and deducted 1 credit.`);
-        await loadAll();
-      } else {
-        setErr(json?.message || 'Failed to approve booking.');
-      }
-    } catch (e2) {
-      setErr(e2?.message || 'Failed to approve booking.');
+    const token = getToken();
+    const res = await fetch(`/api/v1/membership-bookings/${b._id}/approve`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success) {
+      setMsg(`Approved ${b.bookingId} and deducted 1 credit.`);
+      await loadAll();
+    } else {
+      setErr(json?.message || 'Failed to approve booking.');
     }
   };
 
@@ -222,8 +273,84 @@ export function MembershipAdminPanel({ role = 'admin' }) {
             <p className="text-xs text-slate-500">Click &apos;+ Add Plan&apos; to create your first membership plan.</p>
           </div>
         ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {plans.map((p) => (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search plans by name or price..."
+                className="w-full pl-9 pr-9 py-2 text-xs bg-white border border-slate-200 rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#3B49DF]/20 focus:border-[#3B49DF]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'active', label: 'Active' },
+                { id: 'deactivated', label: 'Deactivated' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                    statusFilter === f.id
+                      ? 'bg-[#3B49DF] text-white'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filteredPlans = plans.filter((p) => {
+              if (statusFilter === 'active' && !p.isActive) return false;
+              if (statusFilter === 'deactivated' && p.isActive) return false;
+              if (!q) return true;
+              const nameMatch = String(p.name || '').toLowerCase().includes(q);
+              const durationMatch = `${p.duration ?? ''} ${p.durationUnit ?? ''}`.toLowerCase().includes(q);
+              const priceMatch = String(p.price ?? '').toLowerCase().includes(q);
+              return nameMatch || durationMatch || priceMatch;
+            });
+
+            if (filteredPlans.length === 0) {
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+                  <CreditCard className="w-8 h-8 text-slate-400 mx-auto" />
+                  <h3 className="text-sm font-semibold text-[#0F172A]">No membership plans match your filters</h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setStatusFilter('all');
+                    }}
+                    className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-[#3B49DF] text-white hover:opacity-95"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredPlans.map((p) => (
             <div key={p._id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm">
               <div className="flex items-start justify-between">
                 <div>
@@ -259,6 +386,9 @@ export function MembershipAdminPanel({ role = 'admin' }) {
               </div>
             </div>
           ))}
+              </div>
+            );
+          })()}
         </div>
         )
       ) : tab === 'pending_renewal' ? (
@@ -384,10 +514,92 @@ export function MembershipAdminPanel({ role = 'admin' }) {
                     {m.customerId?.name || m.customerName || 'Customer'} ({m.customerId?.phone || m.customerId?.mobile || ''}) • Remaining: {m.remainingCredits?.exteriorWash ?? 0} Ext / {m.remainingCredits?.interiorCleaning ?? 0} Int
                   </p>
                 </div>
-                <span className="px-3 py-1 rounded-full bg-amber-400/25 border border-amber-400 text-amber-900 font-bold">{m.status || 'Active'}</span>
+                <div className="flex items-center gap-3">
+                  <span className="px-3 py-1 rounded-full bg-amber-400/25 border border-amber-400 text-amber-900 font-bold">{m.status || 'Active'}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDetailMembership(m);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-600 text-indigo-600 hover:bg-indigo-50 text-sm font-medium transition"
+                  >
+                    <Eye className="w-4 h-4" /> View Details
+                  </button>
+                </div>
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {detailMembership && (
+        <div className="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setDetailMembership(null)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-bold text-base text-[#0F172A]">{detailMembership.membershipId}</h3>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-400 text-amber-900 text-xs font-bold">
+                    {detailMembership.status || 'Active'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Plan: {detailMembership.planSnapshot?.name || detailMembership.planName || 'Membership'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setDetailMembership(null)} className="p-1 rounded-lg hover:bg-slate-100">
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Customer & Vehicle</p>
+                <p><span className="text-slate-500">Name:</span> <span className="font-semibold text-slate-900">{detailMembership.customerId?.name || detailMembership.customerName || 'N/A'}</span></p>
+                <p><span className="text-slate-500">Phone:</span> <span className="font-semibold text-slate-900">{detailMembership.customerId?.phone || detailMembership.customerId?.mobile || 'N/A'}</span></p>
+                <p><span className="text-slate-500">Email:</span> <span className="font-semibold text-slate-900">{detailMembership.customerId?.email || 'N/A'}</span></p>
+                <p>
+                  <span className="text-slate-500">Vehicle:</span>{' '}
+                  <span className="font-semibold text-slate-900">
+                    {detailMembership.vehicleSnapshot?.regNumber
+                      ? `${detailMembership.vehicleSnapshot.brand || ''} ${detailMembership.vehicleSnapshot.model || ''} (${detailMembership.vehicleSnapshot.regNumber})`.trim()
+                      : 'N/A'}
+                  </span>
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Plan & Usage</p>
+                <p><span className="text-slate-500">Start Date:</span> <span className="font-semibold text-slate-900">{detailMembership.activationDate ? new Date(detailMembership.activationDate).toLocaleDateString('en-IN') : 'N/A'}</span></p>
+                <p><span className="text-slate-500">Expiry Date:</span> <span className="font-semibold text-slate-900">{detailMembership.expiryDate ? new Date(detailMembership.expiryDate).toLocaleDateString('en-IN') : 'N/A'}</span></p>
+                <p>
+                  <span className="text-slate-500">Exterior Washes:</span>{' '}
+                  <span className="font-semibold text-slate-900">
+                    {detailMembership.remainingCredits?.exteriorWash ?? 0} / {detailMembership.totalCredits?.exteriorWash ?? 0} remaining
+                  </span>
+                </p>
+                <p>
+                  <span className="text-slate-500">Interior Cleanings:</span>{' '}
+                  <span className="font-semibold text-slate-900">
+                    {detailMembership.remainingCredits?.interiorCleaning ?? 0} / {detailMembership.totalCredits?.interiorCleaning ?? 0} remaining
+                  </span>
+                </p>
+                <p><span className="text-slate-500">Amount Paid:</span> <span className="font-semibold text-slate-900">₹{detailMembership.planSnapshot?.price ?? 0}</span></p>
+                <p><span className="text-slate-500">Transaction ID:</span> <span className="font-mono font-semibold text-slate-900">{detailMembership.paymentTransactionId || 'N/A'}</span></p>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDetailMembership(null)}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

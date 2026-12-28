@@ -12,6 +12,29 @@ export function MembershipPlansPage() {
   const [verifying, setVerifying] = useState(false);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [actionMsg, setActionMsg] = useState('');
+  const [actionErr, setActionErr] = useState('');
+
+  const handleBookingAction = async (bookingId, action) => {
+    setActionMsg('');
+    setActionErr('');
+    try {
+      const token = getToken();
+      const res = await fetch(`/api/v1/membership-bookings/${bookingId}/${action}`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setActionErr(json?.message || `Failed to ${action}`);
+        return;
+      }
+      setActionMsg(json.message || 'Updated successfully');
+      await loadBookings();
+    } catch {
+      setActionErr('Network error while updating booking');
+    }
+  };
 
   const loadBookings = useCallback(async () => {
     setLoading(true);
@@ -139,23 +162,45 @@ export function MembershipPlansPage() {
       {/* Membership Bookings */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-sm">
         <h2 className="text-sm font-bold text-[#0F172A]">Membership Bookings ({bookings.length})</h2>
+        {actionMsg && <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{actionMsg}</div>}
+        {actionErr && <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">{actionErr}</div>}
         {loading ? (
           <p className="text-xs text-slate-500">Loading membership bookings...</p>
         ) : bookings.length === 0 ? (
           <p className="text-xs text-slate-500 py-6 text-center">No membership bookings assigned to your center yet.</p>
         ) : (
           <div className="space-y-2">
-            {bookings.map((b) => (
-              <div key={b._id} className="p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <p className="font-bold text-[#0F172A]">{b.bookingId} • {b.serviceName}</p>
-                  <p className="text-slate-500">
-                    {b.customerId?.name || 'Customer'} ({b.customerId?.mobile || ''}) • {b.membershipId?.membershipId || ''}
-                  </p>
+            {bookings.map((b) => {
+              const st = b.status || b.bookingStatus || 'Confirmed';
+              return (
+                <div key={b._id} className="p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <p className="font-bold text-[#0F172A]">{b.bookingId} • {b.serviceName || b.washType || 'Car Wash'}</p>
+                    <p className="text-slate-500">
+                      {b.customerId?.name || 'Customer'} ({b.customerId?.mobile || ''}) • {b.membershipId?.membershipId || ''}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-semibold">{st}</span>
+                    {st === 'Confirmed' && (
+                      <button type="button" onClick={() => handleBookingAction(b._id, 'verify-qr')} className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 font-semibold hover:bg-amber-100">
+                        Verify QR
+                      </button>
+                    )}
+                    {(st === 'Confirmed' || st === 'QR Verified') && (
+                      <button type="button" onClick={() => handleBookingAction(b._id, 'start-service')} className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold hover:bg-indigo-100">
+                        Start Service
+                      </button>
+                    )}
+                    {st !== 'Completed' && st !== 'Cancelled' && (
+                      <button type="button" onClick={() => handleBookingAction(b._id, 'complete-service')} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700">
+                        Mark Completed
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-semibold">{b.bookingStatus}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

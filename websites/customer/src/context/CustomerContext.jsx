@@ -287,15 +287,38 @@ export function CustomerProvider({ children }) {
           fetch(`${API_BASE}/insurance/leads`, { headers }).then((r) => r.json()).catch(() => null),
           fetch(`${API_BASE}/notifications`, { headers }).then((r) => r.json()).catch(() => null),
           fetch(`${API_BASE}/memberships/my-memberships`, { headers }).then((r) => r.json()).catch(() => null),
+          fetch(`${API_BASE}/membership-bookings/my-bookings`, { headers }).then((r) => r.json()).catch(() => null),
         ]);
 
         if (vehRes?.success && Array.isArray(vehRes.data)) {
           setVehicles(vehRes.data.map(mapBackendVehicle));
         }
-        if (bkRes?.success && bkRes.data) {
-          const list = Array.isArray(bkRes.data.bookings) ? bkRes.data.bookings : [];
-          const ests = Array.isArray(bkRes.data.estimates) ? bkRes.data.estimates : [];
-          setBookings(list.map((b) => mapBackendBooking(b, ests)));
+        const regularBookings = bkRes?.success && bkRes.data
+          ? (Array.isArray(bkRes.data.bookings) ? bkRes.data.bookings : []).map((b) =>
+              mapBackendBooking(b, Array.isArray(bkRes.data.estimates) ? bkRes.data.estimates : [])
+            )
+          : [];
+        const memBookingsRaw = memBkRes?.success && Array.isArray(memBkRes.data) ? memBkRes.data : [];
+        const mappedMemBookings = memBookingsRaw.map((mb) => {
+          const base = mapBackendBooking(mb, []);
+          return {
+            ...base,
+            id: mb.bookingCode || mb._id || base.id,
+            _id: mb._id,
+            bookingType: 'membership',
+            isMembershipBooking: true,
+            membershipId: mb.membershipId?.membershipId || mb.membershipId || '',
+            membershipPlanName: mb.membershipId?.planSnapshot?.name || mb.planName || 'Car Wash Membership',
+            serviceName: mb.serviceType === 'interiorCleaning' ? 'Interior Car Wash (Membership)' : 'Exterior Car Wash (Membership)',
+            totalAmount: 0,
+            amount: 0,
+            advancePaid: 0,
+            balanceDue: 0,
+            paymentStatus: 'Covered by Membership',
+          };
+        });
+        if (bkRes?.success || memBkRes?.success) {
+          setBookings([...mappedMemBookings, ...regularBookings]);
         }
         if (sosRes?.success && Array.isArray(sosRes.data)) {
           setEmergencyRequests(sosRes.data);
@@ -347,7 +370,7 @@ export function CustomerProvider({ children }) {
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
         }
       }
-      if (EVENT_GROUPS.customerPublic.includes(ev)) {
+      if (EVENT_GROUPS.customerPublic.includes(ev) || ev === 'membership_plan:updated') {
         refreshPublicCatalog();
       } else if (EVENT_GROUPS.customerPrivate.includes(ev)) {
         if (authTokenRef.current) {

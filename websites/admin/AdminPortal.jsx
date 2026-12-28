@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { LiveChatInboxPanel } from '../../packages/shared-ui/src/components/LiveChatInboxPanel.jsx';
 import {
   LayoutDashboard,
+  MessageSquare,
   MapPin,
   SlidersHorizontal,
   IndianRupee,

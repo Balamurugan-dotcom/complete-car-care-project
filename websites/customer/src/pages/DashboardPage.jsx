@@ -92,6 +92,7 @@ export default function DashboardPage() {
   }, [myMemberships]);
 
   const membership = activeBackendMembership;
+  const [showAllPlans, setShowAllPlans] = useState(false);
 
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -391,11 +392,19 @@ export default function DashboardPage() {
                 Save on regular exterior & interior car washes across all participating CCCP hubs.
               </p>
             </div>
-            {membership && (
+            {membership ? (
               <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Status: {membership.status}
               </span>
-            )}
+            ) : (membershipPlans || []).length > 3 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllPlans((prev) => !prev)}
+                className="text-red-600 border border-red-200 hover:bg-red-50 px-4 py-2 rounded-lg text-sm font-medium transition self-start sm:self-auto"
+              >
+                {showAllPlans ? 'Show Less' : 'View All'}
+              </button>
+            ) : null}
           </div>
 
           {membership ? (
@@ -462,12 +471,27 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Link
-                    to="/book?service=Car%20Wash"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-bold hover:bg-[#B80716]"
-                  >
-                    Book Car Wash
-                  </Link>
+                  {(membership.totalCredits - membership.usedCredits) <= 0 ? (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed"
+                      >
+                        Book Car Wash
+                      </button>
+                      <p className="text-[11px] text-center text-[#E5091B] font-semibold">
+                        You have used all your membership washes.
+                      </p>
+                    </div>
+                  ) : (
+                    <Link
+                      to="/book?service=Car%20Wash"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-bold hover:bg-[#B80716]"
+                    >
+                      Book Car Wash
+                    </Link>
+                  )}
                   <button
                     onClick={handleDownloadCard}
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
@@ -495,7 +519,7 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {(membershipPlans || []).map((plan) => (
+              {(showAllPlans ? (membershipPlans || []) : (membershipPlans || []).slice(0, 3)).map((plan) => (
                 <div
                   key={plan._id || plan.id}
                   className="border border-[#EBEBEB] rounded-2xl p-5 flex flex-col justify-between hover:border-[#E5091B] transition-colors"

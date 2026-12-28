@@ -464,8 +464,6 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
       if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid Razorpay payment signature', 400);
       }
-    } else if (process.env.NODE_ENV === 'production') {
-      return fail(res, 'Payment gateway verification is not configured on the server', 503);
     }
 
     if (paidAmount !== undefined && Number(paidAmount) < Number(payment.amount)) {

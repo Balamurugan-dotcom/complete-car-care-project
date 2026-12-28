@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  Modal,
 } from 'react-native';
 import { ChevronLeft, Crown, CheckCircle2, Droplets } from 'lucide-react-native';
 import { fetchMembershipPlans, purchaseMembershipApi } from '../services/api';
@@ -48,16 +49,37 @@ export default function MembershipPlansScreen({
     (m) => String(m.status || '').toLowerCase() === 'active'
   );
 
-  const handleSelectPlan = async (plan) => {
-    const planId = plan._id || plan.id;
-    if (!planId || purchasingId) return;
+  const [checkoutPlan, setCheckoutPlan] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState('UPI');
+  const [paymentSuccess, setPaymentSuccess] = useState(null);
+
+  const handleSelectPlan = (plan) => {
+    setPaymentSuccess(null);
+    setCheckoutPlan(plan);
+  };
+
+  const handleConfirmDemoPayment = async (simulateFail = false) => {
+    if (!checkoutPlan || purchasingId) return;
+    const planId = checkoutPlan._id || checkoutPlan.id;
     setPurchasingId(planId);
     try {
-      await purchaseMembershipApi({ planId, paymentMethod: 'online' });
-      Alert.alert('Membership Activated', `${plan.name} membership is now active!`);
+      const res = await purchaseMembershipApi({
+        planId,
+        paymentMode: 'demo',
+        paymentMethod,
+        demoOutcome: simulateFail ? 'failed' : 'success',
+      });
+      const created = res?.data || res;
+      setPaymentSuccess({
+        membershipId: created?.membershipId || 'CCCP-MEM-2026-000001',
+        transactionId: created?.paymentTransactionId || `TXN-DEMO-${Date.now()}`,
+        planName: checkoutPlan.name,
+        amount: Math.round(Number(checkoutPlan.price || 0) * 1.18),
+        expiryDate: created?.expiryDate,
+      });
       if (onPurchased) await onPurchased();
     } catch (err) {
-      Alert.alert('Purchase Failed', err?.message || 'Unable to activate membership.');
+      Alert.alert('Payment Failed', err?.message || 'Unable to process demo payment. Please retry.');
     } finally {
       setPurchasingId('');
     }
@@ -169,6 +191,86 @@ export default function MembershipPlansScreen({
           })
         )}
       </ScrollView>
+
+      <Modal visible={Boolean(checkoutPlan)} transparent animationType="slide" onRequestClose={() => !purchasingId && setCheckoutPlan(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 }}>
+            {paymentSuccess ? (
+              <View style={{ alignItems: 'center', paddingVertical: 12 }}>
+                <CheckCircle2 size={44} color="#16A34A" />
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A', marginTop: 10 }}>Payment Successful</Text>
+                <Text style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>Demo Payment Gateway • Verified</Text>
+                <View style={{ width: '100%', backgroundColor: '#F8FAFC', borderRadius: 14, padding: 14, marginTop: 14, gap: 6 }}>
+                  <Text style={{ fontSize: 12, color: '#475569' }}>Membership ID: <Text style={{ fontWeight: '700', color: '#0F172A' }}>{paymentSuccess.membershipId}</Text></Text>
+                  <Text style={{ fontSize: 12, color: '#475569' }}>Transaction ID: <Text style={{ fontWeight: '700', color: '#0F172A' }}>{paymentSuccess.transactionId}</Text></Text>
+                  <Text style={{ fontSize: 12, color: '#475569' }}>Plan: <Text style={{ fontWeight: '700', color: '#0F172A' }}>{paymentSuccess.planName}</Text></Text>
+                  <Text style={{ fontSize: 12, color: '#475569' }}>Amount Paid: <Text style={{ fontWeight: '700', color: '#0F172A' }}>₹{paymentSuccess.amount}</Text></Text>
+                  {paymentSuccess.expiryDate && (
+                    <Text style={{ fontSize: 12, color: '#475569' }}>Valid Until: <Text style={{ fontWeight: '700', color: '#0F172A' }}>{new Date(paymentSuccess.expiryDate).toLocaleDateString('en-IN')}</Text></Text>
+                  )}
+                </View>
+                <TouchableOpacity
+                  style={[styles.selectBtn, { width: '100%', marginTop: 16 }]}
+                  onPress={() => {
+                    setCheckoutPlan(null);
+                    setPaymentSuccess(null);
+                    onBack && onBack();
+                  }}
+                >
+                  <Text style={styles.selectBtnText}>View Membership Card</Text>
+                </TouchableOpacity>
+              </View>
+            ) : checkoutPlan ? (
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>Demo Payment Gateway</Text>
+                <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>Merchant: FIC Complete Car Care (CCCP)</Text>
+                <View style={{ backgroundColor: '#F8FAFC', borderRadius: 12, padding: 12, marginTop: 12, gap: 4 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>{checkoutPlan.name}</Text>
+                  <Text style={{ fontSize: 12, color: '#475569' }}>Plan Amount: ₹{checkoutPlan.price} • GST (18%): ₹{Math.round(Number(checkoutPlan.price || 0) * 0.18)}</Text>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: '#FF6B00', marginTop: 2 }}>
+                    Total Payable: ₹{Math.round(Number(checkoutPlan.price || 0) * 1.18)}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155', marginTop: 12, marginBottom: 8 }}>Select Demo Payment Method</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {['UPI', 'Debit Card', 'Credit Card', 'Net Banking'].map((m) => (
+                    <TouchableOpacity
+                      key={m}
+                      onPress={() => setPaymentMethod(m)}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: paymentMethod === m ? '#FF6B00' : '#CBD5E1',
+                        backgroundColor: paymentMethod === m ? '#FFF7ED' : '#FFFFFF',
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: paymentMethod === m ? '#EA580C' : '#334155' }}>{m}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: '#CBD5E1', alignItems: 'center' }}
+                    disabled={Boolean(purchasingId)}
+                    onPress={() => setCheckoutPlan(null)}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.selectBtn, { flex: 1, marginTop: 0 }]}
+                    disabled={Boolean(purchasingId)}
+                    onPress={() => handleConfirmDemoPayment(false)}
+                  >
+                    <Text style={styles.selectBtnText}>{purchasingId ? 'Processing...' : 'Pay Now'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

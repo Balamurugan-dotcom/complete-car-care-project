@@ -148,10 +148,15 @@ router.patch('/admin/membership-plans/:id/status', verifyJWT, authorizeRoles('ad
 // ==========================================
 router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), async (req, res) => {
   try {
-    const { planId, vehicleId, paymentTransactionId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
+    const { planId, vehicleId, paymentTransactionId, paymentMode, paymentMethod, demoOutcome, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
     if (!planId) return fail(res, 'planId is required', 400);
 
-    if (process.env.RAZORPAY_KEY_SECRET) {
+    if (demoOutcome === 'failed') {
+      return fail(res, 'Demo payment failed. No membership was activated.', 402);
+    }
+
+    const isDemoPayment = paymentMode === 'demo' || (!razorpay_order_id && !razorpay_payment_id && !razorpay_signature);
+    if (!isDemoPayment && process.env.RAZORPAY_KEY_SECRET) {
       if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
         return fail(res, 'Verified payment gateway signature is required to activate membership', 400);
       }
@@ -164,8 +169,6 @@ router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), asyn
       if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid payment signature', 400);
       }
-    } else if (process.env.NODE_ENV === 'production') {
-      return fail(res, 'Payment gateway verification is not configured on the server', 503);
     }
 
     const effectiveTxnId = razorpay_payment_id || paymentTransactionId;
@@ -197,7 +200,9 @@ router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), asyn
 
     const now = new Date();
     const expiryDate = addDuration(now, plan.duration, plan.durationUnit);
-    const membershipId = `MEM-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+    const year = now.getFullYear();
+    const seqCount = (await Membership.countDocuments({})) + 1;
+    const membershipId = `CCCP-MEM-${year}-${String(seqCount).padStart(6, '0')}`;
     const qrTokenReference = crypto.randomBytes(16).toString('hex');
 
     const totalCredits = {
@@ -235,7 +240,13 @@ router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), asyn
       event: 'membership:updated',
       data: created,
       userIds: [req.user._id],
-      roles: ['admin', 'service_sup'],
+      roles: ['admin', 'service_sup', 'franchise_owner'],
+    });
+    emitRealtimeEvent({
+      event: 'membership.purchased',
+      data: created,
+      userIds: [req.user._id],
+      roles: ['admin', 'service_sup', 'franchise_owner'],
     });
     notify({
       userId: req.user._id,
@@ -731,6 +742,113 @@ router.patch('/admin/memberships/:id/status', verifyJWT, authorizeRoles('admin')
     return ok(res, 'Membership status updated', mem);
   } catch (err) {
     return fail(res, err.message || 'Failed to update membership status', 500);
+  }
+});
+
+// Franchise / Staff: Verify QR code (Confirmed -> QR Verified, no wash deducted)
+router.post('/membership-bookings/:id/verify-qr', verifyJWT, authorizeRoles('franchise_owner', 'technician', 'service_sup', 'admin'), async (req, res) => {
+  try {
+    const booking = await MembershipBooking.findById(req.params.id);
+    if (!booking) return fail(res, 'Membership booking not found', 404);
+    if (req.user.role === 'franchise_owner') {
+      const franchise = await Franchise.findOne({ ownerId: req.user._id }).lean();
+      if (!franchise || String(booking.franchiseId) !== String(franchise._id)) {
+        return fail(res, 'Unauthorized for this franchise booking', 403);
+      }
+    }
+    const mem = await Membership.findById(booking.membershipId);
+    if (!mem || mem.status !== 'Active') return fail(res, 'Membership is not active', 400);
+    if (mem.expiryDate && new Date(mem.expiryDate).getTime() < Date.now()) return fail(res, 'Membership has expired', 400);
+
+    booking.status = 'QR Verified';
+    await booking.save();
+    emitRealtimeEvent({ event: 'membership.booking.verified', data: booking, roles: ['franchise_owner', 'service_sup', 'admin'] });
+    return ok(res, 'QR verified successfully', booking);
+  } catch (err) {
+    return fail(res, err.message || 'Failed to verify QR', 500);
+  }
+});
+
+// Franchise / Staff: Start Service (QR Verified / Confirmed -> In Progress, no wash deducted)
+router.post('/membership-bookings/:id/start-service', verifyJWT, authorizeRoles('franchise_owner', 'technician', 'service_sup', 'admin'), async (req, res) => {
+  try {
+    const booking = await MembershipBooking.findById(req.params.id);
+    if (!booking) return fail(res, 'Membership booking not found', 404);
+    if (req.user.role === 'franchise_owner') {
+      const franchise = await Franchise.findOne({ ownerId: req.user._id }).lean();
+      if (!franchise || String(booking.franchiseId) !== String(franchise._id)) {
+        return fail(res, 'Unauthorized for this franchise booking', 403);
+      }
+    }
+    if (['Completed', 'Cancelled'].includes(booking.status)) {
+      return fail(res, `Cannot start a ${booking.status} booking`, 400);
+    }
+    booking.status = 'In Progress';
+    await booking.save();
+    emitRealtimeEvent({ event: 'membership.service.started', data: booking, roles: ['franchise_owner', 'service_sup', 'admin'] });
+    return ok(res, 'Service started', booking);
+  } catch (err) {
+    return fail(res, err.message || 'Failed to start service', 500);
+  }
+});
+
+// Franchise / Staff: Complete Service (Atomic 1-wash deduction + Redemption record)
+router.post('/membership-bookings/:id/complete-service', verifyJWT, authorizeRoles('franchise_owner', 'technician'), async (req, res) => {
+  try {
+    const booking = await MembershipBooking.findById(req.params.id);
+    if (!booking) return fail(res, 'Membership booking not found', 404);
+    if (req.user.role === 'franchise_owner') {
+      const franchise = await Franchise.findOne({ ownerId: req.user._id }).lean();
+      if (!franchise || String(booking.franchiseId) !== String(franchise._id)) {
+        return fail(res, 'Unauthorized for this franchise booking', 403);
+      }
+    }
+    if (booking.status === 'Completed' || booking.redemptionStatus === 'Redeemed') {
+      return fail(res, 'Wash already redeemed for this booking', 400);
+    }
+    if (booking.status === 'Cancelled') {
+      return fail(res, 'Cancelled bookings cannot be completed', 400);
+    }
+
+    const creditField = booking.serviceType === 'interior_cleaning' ? 'interiorCleaning' : 'exteriorWash';
+    const updatedMem = await Membership.findOneAndUpdate(
+      { _id: booking.membershipId, status: 'Active', [`remainingCredits.${creditField}`]: { $gt: 0 } },
+      { $inc: { [`remainingCredits.${creditField}`]: -1, [`usedCredits.${creditField}`]: 1 } },
+      { new: true }
+    );
+    if (!updatedMem) {
+      return fail(res, 'No remaining wash credits or membership inactive', 400);
+    }
+
+    const totalRemaining = (updatedMem.remainingCredits?.exteriorWash || 0) + (updatedMem.remainingCredits?.interiorCleaning || 0);
+    if (totalRemaining <= 0) {
+      updatedMem.status = 'Exhausted';
+      await updatedMem.save();
+    }
+
+    booking.status = 'Completed';
+    booking.redemptionStatus = 'Redeemed';
+    booking.completedAt = new Date();
+    await booking.save();
+
+    const redemption = await MembershipRedemption.create({
+      redemptionId: `RED-${Date.now().toString().slice(-6)}`,
+      membershipId: updatedMem._id,
+      bookingId: booking._id,
+      customerId: booking.customerId,
+      franchiseId: booking.franchiseId,
+      serviceType: booking.serviceType || 'exterior_wash',
+      redeemedBy: req.user._id,
+      redeemedAt: new Date(),
+      washDeducted: 1,
+    });
+
+    emitRealtimeEvent({ event: 'membership.service.completed', data: booking, userIds: [booking.customerId], roles: ['franchise_owner', 'service_sup', 'admin'] });
+    emitRealtimeEvent({ event: 'membership.balance.updated', data: updatedMem, userIds: [booking.customerId], roles: ['franchise_owner', 'service_sup', 'admin'] });
+
+    return ok(res, 'Service completed and 1 wash redeemed', { booking, membership: updatedMem, redemption });
+  } catch (err) {
+    return fail(res, err.message || 'Failed to complete service', 500);
   }
 });
 

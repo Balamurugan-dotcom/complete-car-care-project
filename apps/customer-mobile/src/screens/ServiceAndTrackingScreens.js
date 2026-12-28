@@ -33,6 +33,7 @@ import {
   createPaymentOrderApi,
   verifyAdvancePaymentApi,
   normalizeBooking,
+  apiRequest,
 } from '../services/api';
 
 import {
@@ -213,10 +214,10 @@ export function ServiceRequestScreen({
 
   useEffect(() => {
     let active = true;
-    apiClient.get('/memberships/my-memberships')
+    apiRequest('/memberships/my-memberships')
       .then((res) => {
         if (!active) return;
-        const rows = Array.isArray(res?.data?.data) ? res.data.data : Array.isArray(res?.data) ? res.data : [];
+        const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
         setMyMemberships(rows);
       })
       .catch(() => {
@@ -227,9 +228,37 @@ export function ServiceRequestScreen({
   const [centersList, setCentersList] = useState(propCenters);
   const [centerSearch, setCenterSearch] = useState('');
   const [detectingNearMe, setDetectingNearMe] = useState(false);
+  const [isNearMeActive, setIsNearMeActive] = useState(false);
   const [selectedCenter, setSelectedCenter] = useState(
     initialCenter || (propCenters.length > 0 ? propCenters[0] : null)
   );
+
+  useEffect(() => {
+    const cid = selectedCenter?.id || selectedCenter?._id;
+    if (!cid) return;
+    let active = true;
+    setSelectedServices([]);
+    apiRequest(`/services/center/${cid}`)
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        const mapped = rows
+          .filter((r) => r.approvalStatus === 'Approved' && r.isActive !== false && r.availability !== false)
+          .map((r) => ({
+            id: r._id || r.id,
+            name: r.serviceName || r.name,
+            category: r.category || 'Car Care',
+            price: Number(r.price || 0),
+            duration: r.estimatedDuration || `${r.estimatedDurationMins || 90} mins`,
+            description: r.description || '',
+          }));
+        setServicesList(mapped);
+      })
+      .catch(() => {
+        if (active) setServicesList([]);
+      });
+    return () => { active = false; };
+  }, [selectedCenter?.id, selectedCenter?._id]);
 
   const [localVehicles, setLocalVehicles] = useState(propVehicles);
   const vehicles = propVehicles.length > 0 ? propVehicles : localVehicles;
@@ -424,7 +453,7 @@ export function ServiceRequestScreen({
         timeSlot: selectedSlot,
         servicePincode: selectedCenter.pincode || '',
         serviceAddress: selectedCenter.address || '',
-        serviceMode,
+        serviceMode: serviceMode === 'pickup' || serviceMode === 'doorstep' ? 'doorstep' : 'shop_visit',
         notes: notes.trim(),
         customerNotes: notes.trim(),
         idempotencyKey,
@@ -603,6 +632,33 @@ export function ServiceRequestScreen({
           return (
           <>
             <Text style={styles.subHeading}>2. Select Service Center</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+              {[
+                { id: 'workshop', label: 'Shop Visit' },
+                { id: 'pickup', label: 'Doorstep / Pickup' },
+              ].map((m) => {
+                const active = serviceMode === m.id;
+                return (
+                  <TouchableOpacity
+                    key={m.id}
+                    onPress={() => setServiceMode(m.id)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 10,
+                      borderRadius: 12,
+                      borderWidth: 1.5,
+                      borderColor: active ? '#FF6B00' : COLORS.border,
+                      backgroundColor: active ? '#FFF3E8' : COLORS.white,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#FF6B00' : COLORS.textSecondary }}>
+                      {m.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
             <View
               style={{
                 flexDirection: 'row',
@@ -625,7 +681,12 @@ export function ServiceRequestScreen({
                 placeholderTextColor={COLORS.textSecondary}
               />
               <TouchableOpacity
+                disabled={detectingNearMe}
                 onPress={() => {
+                  if (!navigator?.geolocation?.getCurrentPosition) {
+                    showAlert('Location Unavailable', 'GPS location is not supported on this device.');
+                    return;
+                  }
                   setDetectingNearMe(true);
                   navigator.geolocation.getCurrentPosition(
                     async (pos) => {
@@ -637,15 +698,23 @@ export function ServiceRequestScreen({
                         const json = await res.json();
                         const pin = String(json?.address?.postcode || '').replace(/\D/g, '').slice(0, 6);
                         const city = json?.address?.city || json?.address?.town || '';
-                        if (pin) setCenterSearch(pin);
-                        else if (city) setCenterSearch(city);
+                        if (pin) {
+                          setCenterSearch(pin.slice(0, 3));
+                          setIsNearMeActive(true);
+                        } else if (city) {
+                          setCenterSearch(city);
+                          setIsNearMeActive(true);
+                        }
                       } catch {
-                        // ignore
+                        showAlert('Location Error', 'Unable to detect nearby service centers.');
                       } finally {
                         setDetectingNearMe(false);
                       }
                     },
-                    () => setDetectingNearMe(false),
+                    () => {
+                      setDetectingNearMe(false);
+                      showAlert('Permission Denied', 'Please enable location services to find nearby hubs.');
+                    },
                     { enableHighAccuracy: true, timeout: 10000 }
                   );
                 }}
@@ -663,6 +732,17 @@ export function ServiceRequestScreen({
                   {detectingNearMe ? 'Locating...' : 'Near Me'}
                 </Text>
               </TouchableOpacity>
+              {isNearMeActive && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setCenterSearch('');
+                    setIsNearMeActive(false);
+                  }}
+                  style={{ marginLeft: 4, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 8, backgroundColor: '#F1F5F9' }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>Reset</Text>
+                </TouchableOpacity>
+              )}
             </View>
             {filteredCenters.length === 0 ? (
               <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 24 }]}>
@@ -695,7 +775,7 @@ export function ServiceRequestScreen({
                     </View>
                     <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{c.address || c.city || 'Authorized CCCP Hub'}</Text>
                     <Text style={{ fontSize: 11, color: '#EA580C', fontWeight: '700' }}>
-                      {c.distance || 'Nearby'} • {c.hours || 'Open 8:00 AM - 8:00 PM'}
+                      {c.pincode ? `PIN ${c.pincode} • Verified CCCP Hub` : (c.distance || 'Nearby')} • {c.hours || c.workingHours || '08:30 AM - 08:00 PM'}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -721,6 +801,47 @@ export function ServiceRequestScreen({
         {step === 3 && (
           <>
             <Text style={styles.subHeading}>3. Select Services (Multi-select)</Text>
+            {Array.isArray(myMemberships) && myMemberships.some((m) => String(m.status || '').toLowerCase() === 'active' && (Number(m.remainingCredits?.exteriorWash || 0) + Number(m.remainingCredits?.interiorCleaning || 0)) > 0) && (
+              <View style={{ backgroundColor: '#FFF7ED', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#FDBA74', marginBottom: 12, gap: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#9A3412' }}>
+                  Book Using Active Membership Card (₹0)
+                </Text>
+                {myMemberships
+                  .filter((m) => String(m.status || '').toLowerCase() === 'active' && (Number(m.remainingCredits?.exteriorWash || 0) + Number(m.remainingCredits?.interiorCleaning || 0)) > 0)
+                  .map((m) => {
+                    const isMemSel = String(selectedMembership?._id || selectedMembership?.id) === String(m._id || m.id);
+                    const rem = Number(m.remainingCredits?.exteriorWash || 0) + Number(m.remainingCredits?.interiorCleaning || 0);
+                    return (
+                      <TouchableOpacity
+                        key={m._id || m.membershipId}
+                        onPress={() => setSelectedMembership(isMemSel ? null : m)}
+                        style={{
+                          padding: 10,
+                          borderRadius: 10,
+                          backgroundColor: isMemSel ? '#FFEDD5' : '#FFFFFF',
+                          borderWidth: 1.5,
+                          borderColor: isMemSel ? '#FF6B00' : '#E2E8F0',
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <View>
+                          <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                            {m.planSnapshot?.name || 'Membership'} • {m.membershipId}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                            Remaining: {rem} washes ({m.remainingCredits?.exteriorWash || 0} Ext / {m.remainingCredits?.interiorCleaning || 0} Int)
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: isMemSel ? '#EA580C' : '#64748B' }}>
+                          {isMemSel ? 'Selected' : 'Select'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+              </View>
+            )}
             {servicesList.length === 0 ? (
               <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 24 }]}>
                 <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>No Services Available</Text>
@@ -1045,29 +1166,6 @@ export function ServiceRequestScreen({
             <Text style={styles.subHeading}>5. Additional Notes</Text>
             <View style={styles.stepsCard}>
               <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>
-                Service Preference
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
-                {[
-                  { id: 'workshop', label: 'Workshop Drop-off' },
-                  { id: 'pickup', label: 'Pickup & Drop' },
-                ].map((opt) => {
-                  const active = serviceMode === opt.id;
-                  return (
-                    <TouchableOpacity
-                      key={opt.id}
-                      onPress={() => setServiceMode(opt.id)}
-                      style={[styles.modePill, active && styles.modePillActive]}
-                    >
-                      <Text style={[styles.modePillText, active && styles.modePillTextActive]}>
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 10 }}>
                 Customer Instructions / Notes (Optional)
               </Text>
               <TextInput
@@ -1121,16 +1219,19 @@ export function ServiceRequestScreen({
                 onPress={async () => {
                   setSubmitting(true);
                   try {
-                    const res = await apiClient.post('/membership-bookings', {
-                      membershipId: selectedMembership._id,
-                      vehicleId: selectedVehicle?._id || selectedVehicle?.id,
-                      franchiseId: selectedCenter?._id || selectedCenter?.id,
-                      serviceType: 'exterior_wash',
-                      bookingDate: selectedDate,
-                      bookingSlot: selectedSlot,
+                    const res = await apiRequest('/membership-bookings', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        membershipId: selectedMembership._id,
+                        vehicleId: selectedVehicle?._id || selectedVehicle?.id,
+                        franchiseId: selectedCenter?._id || selectedCenter?.id,
+                        serviceType: (selectedMembership.remainingCredits?.exteriorWash || 0) > 0 ? 'exterior_wash' : 'interior_cleaning',
+                        bookingDate: selectedDate,
+                        bookingSlot: selectedSlot,
+                      }),
                     });
-                    if (!res?.data?.success) {
-                      showAlert('Booking Failed', res?.data?.message || 'Unable to confirm membership booking.');
+                    if (!res?.success) {
+                      showAlert('Booking Failed', res?.message || 'Unable to confirm membership booking.');
                       return;
                     }
                     showAlert('Success', 'Membership Booking Confirmed Successfully!');
@@ -1161,7 +1262,7 @@ export function ServiceRequestScreen({
               </Text>
               <Text style={styles.summaryMeta}>Center: {selectedCenter?.name}</Text>
               <Text style={styles.summaryMeta}>
-                Schedule: {selectedDate} • {selectedSlot} ({serviceMode === 'pickup' ? 'Pickup & Drop' : 'Workshop Drop-off'})
+                Schedule: {selectedDate} • {selectedSlot} ({serviceMode === 'pickup' ? 'Doorstep' : 'Shop Visit'})
               </Text>
               {notes.trim() ? (
                 <Text style={styles.summaryMeta}>Notes: {notes.trim()}</Text>

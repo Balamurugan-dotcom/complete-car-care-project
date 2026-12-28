@@ -32,6 +32,7 @@ const TIMELINE_STEPS = [
 export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance, onCancelBooking, onBookAgain }) {
   const [filter, setFilter] = useState('All Bookings');
   const [searchQuery, setSearchQuery] = useState('');
+  const [bookingTypeFilter, setBookingTypeFilter] = useState('All Bookings');
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [payMethod, setPayMethod] = useState('UPI');
   const [paymentSuccessInfo, setPaymentSuccessInfo] = useState(null);
@@ -54,6 +55,11 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
   const completedCount = bookings.filter((b) => normalizeStatus(b) === 'Completed').length;
 
   const filtered = bookings.filter((b) => {
+    const isMem = b.bookingType === 'membership' || b.isMembershipBooking === true || Boolean(b.membershipId);
+    const isSos = b.bookingType === 'emergency' || b.isEmergency === true;
+    if (bookingTypeFilter === 'Regular Services' && (isMem || isSos)) return false;
+    if (bookingTypeFilter === 'Emergency / SOS' && !isSos) return false;
+    if (bookingTypeFilter === 'Membership Bookings' && !isMem) return false;
     const st = normalizeStatus(b);
     const matchesFilter = filter === 'All Bookings' || st === filter || (filter === 'Upcoming' && ['Pending', 'Confirmed'].includes(st));
     const q = searchQuery.trim().toLowerCase();
@@ -154,6 +160,34 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
             </TouchableOpacity>
           )}
         </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, paddingBottom: 12 }}
+        >
+          {['All Bookings', 'Regular Services', 'Emergency / SOS', 'Membership Bookings'].map((cat) => {
+            const active = bookingTypeFilter === cat;
+            return (
+              <TouchableOpacity
+                key={cat}
+                onPress={() => setBookingTypeFilter(cat)}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 20,
+                  backgroundColor: active ? COLORS.textPrimary : COLORS.white,
+                  borderWidth: 1,
+                  borderColor: active ? COLORS.textPrimary : COLORS.border,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: active ? COLORS.white : COLORS.textSecondary }}>
+                  {cat}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
         {/* Empty State */}
         {filtered.length === 0 ? (

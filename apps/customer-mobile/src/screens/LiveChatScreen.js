@@ -11,8 +11,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { ChevronLeft, Send, CheckCheck } from 'lucide-react-native';
-import { COLORS, API_BASE_URL, getAuthToken } from '../services/api';
-import { customerRealtime } from '../services/realtime';
+import { API_BASE_URL, getAuthToken } from '../services/api';
+import { realtimeClient } from '../services/realtime';
 
 const ROLE_LABELS = {
   customer: 'You',
@@ -73,17 +73,9 @@ export function LiveChatScreen({ user, onBack }) {
 
   useEffect(() => {
     let unsubMsg = () => {};
-    let unsubConn = () => {};
-    if (customerRealtime) {
-      if (typeof customerRealtime.isConnected === 'function') {
-        setConnected(customerRealtime.isConnected());
-      } else {
-        setConnected(true);
-      }
-      if (typeof customerRealtime.onConnectionChange === 'function') {
-        unsubConn = customerRealtime.onConnectionChange((isConn) => setConnected(Boolean(isConn)));
-      }
-      unsubMsg = customerRealtime.subscribe('new_chat_message', (payload) => {
+    if (realtimeClient && typeof realtimeClient.on === 'function') {
+      setConnected(Boolean(realtimeClient.connected));
+      unsubMsg = realtimeClient.on('new_chat_message', (payload) => {
         const msg = payload?.message;
         if (!msg) return;
         if (thread?._id && String(payload.threadId) !== String(thread._id)) return;
@@ -95,8 +87,7 @@ export function LiveChatScreen({ user, onBack }) {
       });
     }
     return () => {
-      unsubMsg();
-      unsubConn();
+      if (typeof unsubMsg === 'function') unsubMsg();
     };
   }, [thread?._id, scrollToBottom]);
 
@@ -169,7 +160,7 @@ export function LiveChatScreen({ user, onBack }) {
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn} accessibilityLabel="Back">
-          <ChevronLeft size={24} color={COLORS.navy || '#1E293B'} />
+          <ChevronLeft size={24} color="#1E293B" />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle}>Live Support Chat</Text>
@@ -370,7 +361,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 12,
+    paddingBottom: Platform.OS === 'ios' ? 96 : 88,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#F3EDE4',

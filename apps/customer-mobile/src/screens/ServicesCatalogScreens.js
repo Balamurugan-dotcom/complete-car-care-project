@@ -19,7 +19,17 @@ import {
   Wrench,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
-import { fetchServices } from '../services/api';
+import { fetchServices, API_BASE_URL } from '../services/api';
+
+function resolveServiceImageUrl(srv) {
+  const raw = srv?.image || srv?.imageUrl || srv?.photo || srv?.thumbnail || (Array.isArray(srv?.images) ? srv.images[0] : '') || '';
+  const trimmed = String(raw).trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return encodeURI(trimmed.replace(/^http:\/\//i, 'https://'));
+  const origin = String(API_BASE_URL || 'https://fic-complete-car-care.onrender.com/api/v1').replace(/\/api\/v1\/?$/i, '');
+  const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return encodeURI(`${origin}${path}`);
+}
 
 const CATEGORIES = [
   'All',
@@ -39,6 +49,7 @@ export function ServicesCatalogScreen({ services: propServices = null, initialCa
   const [loading, setLoading] = useState(!Array.isArray(propServices) || propServices.length === 0);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState(initialCategory || 'All');
+  const [failedImgs, setFailedImgs] = useState({});
 
   useEffect(() => {
     setActiveCategory(initialCategory || 'All');
@@ -135,18 +146,27 @@ export function ServicesCatalogScreen({ services: propServices = null, initialCa
       ) : (
         <ScrollView contentContainerStyle={styles.gridScroll} showsVerticalScrollIndicator={false}>
           <View style={styles.gridWrap}>
-            {filtered.map((srv) => (
+            {filtered.map((srv) => {
+              const imgUrl = resolveServiceImageUrl(srv);
+              return (
               <TouchableOpacity
-                key={srv.id}
+                key={srv.id || srv._id}
                 activeOpacity={0.85}
                 onPress={() => onViewDetails(srv)}
                 style={styles.card}
               >
-                <Image
-                  source={{ uri: srv.image }}
-                  style={styles.cardImage}
-                  resizeMode="cover"
-                />
+                {(!imgUrl || failedImgs[srv.id || srv._id]) ? (
+                  <View style={[styles.cardImage, { backgroundColor: '#FFF3E8', alignItems: 'center', justifyContent: 'center' }]}>
+                    <Wrench size={28} color="#FF6B00" strokeWidth={1.75} />
+                  </View>
+                ) : (
+                  <Image
+                    source={{ uri: imgUrl }}
+                    onError={() => setFailedImgs((prev) => ({ ...prev, [srv.id || srv._id]: true }))}
+                    style={styles.cardImage}
+                    resizeMode="cover"
+                  />
+                )}
                 <View style={styles.cardBody}>
                   <View>
                     <Text style={styles.cardCat} numberOfLines={1}>{srv.category}</Text>
@@ -163,14 +183,20 @@ export function ServicesCatalogScreen({ services: propServices = null, initialCa
                   style={styles.bookBtn}
                   activeOpacity={0.85}
                   onPress={(e) => {
-                    e.stopPropagation();
-                    onBookNow(srv);
+                    e?.stopPropagation?.();
+                    onBookNow?.({
+                      ...srv,
+                      id: srv.id || srv._id,
+                      name: srv.name || srv.serviceName || srv.title || 'Car Care Service',
+                      price: Number(srv.price || 0),
+                    });
                   }}
                 >
                   <Text style={styles.bookBtnText}>Book</Text>
                 </TouchableOpacity>
               </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
         </ScrollView>
       )}

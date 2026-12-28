@@ -813,6 +813,7 @@ function AppContent() {
           <MembershipPlansScreen
             myMemberships={myMemberships}
             onBack={() => goBack() || navigate('Home', true)}
+            onNavigate={(s) => navigate(s)}
             onPurchased={refreshCustomerData}
           />
         )}

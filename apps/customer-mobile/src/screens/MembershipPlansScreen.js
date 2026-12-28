@@ -10,24 +10,32 @@ import {
   Modal,
 } from 'react-native';
 import { ChevronLeft, Crown, CheckCircle2, Droplets } from 'lucide-react-native';
-import { fetchMembershipPlans, purchaseMembershipApi } from '../services/api';
+import { fetchMembershipPlans, fetchMyMemberships, purchaseMembershipApi } from '../services/api';
 import { realtimeClient } from '../services/realtime';
 import AppRefreshControl from '../components/AppRefreshControl';
 
 export default function MembershipPlansScreen({
   myMemberships = [],
   onBack,
+  onNavigate,
   onPurchased,
 }) {
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [purchasingId, setPurchasingId] = useState('');
 
+  const [liveMemberships, setLiveMemberships] = useState([]);
+  const [showOtherPlans, setShowOtherPlans] = useState(false);
+
   const loadPlans = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await fetchMembershipPlans();
+      const [list, mine] = await Promise.all([
+        fetchMembershipPlans(),
+        fetchMyMemberships().catch(() => []),
+      ]);
       setPlans(Array.isArray(list) ? list : []);
+      if (Array.isArray(mine)) setLiveMemberships(mine);
     } catch {
       setPlans([]);
     } finally {
@@ -37,17 +45,20 @@ export default function MembershipPlansScreen({
 
   useEffect(() => {
     loadPlans();
-    const unsub = realtimeClient?.on?.('membership_plans_updated', () => {
-      loadPlans();
-    });
+    const unsub1 = realtimeClient?.on?.('membership_plans_updated', () => loadPlans());
+    const unsub2 = realtimeClient?.on?.('membership:updated', () => loadPlans());
+    const unsub3 = realtimeClient?.on?.('membership.purchased', () => loadPlans());
     return () => {
-      if (typeof unsub === 'function') unsub();
+      if (typeof unsub1 === 'function') unsub1();
+      if (typeof unsub2 === 'function') unsub2();
+      if (typeof unsub3 === 'function') unsub3();
     };
   }, [loadPlans]);
 
-  const activeSub = (myMemberships || []).find(
+  const effectiveMemberships = liveMemberships.length > 0 ? liveMemberships : myMemberships;
+  const activeSub = (effectiveMemberships || []).find(
     (m) => String(m.status || '').toLowerCase() === 'active'
-  );
+  ) || (effectiveMemberships || [])[0];
 
   const [previewPlan, setPreviewPlan] = useState(null);
   const [checkoutPlan, setCheckoutPlan] = useState(null);
@@ -105,27 +116,73 @@ export default function MembershipPlansScreen({
           Save on regular exterior &amp; interior car washes across all participating CCCP hubs.
         </Text>
 
-        {activeSub && (
-          <View style={styles.activeBanner}>
-            <View style={styles.activeBannerTop}>
-              <Crown size={18} color="#FF6B00" />
-              <Text style={styles.activeBannerTitle}>
-                Active: {activeSub.planName || activeSub.planId?.name || 'Membership'}
+        {activeSub && (() => {
+          const remExt = activeSub.remainingCredits?.exteriorWash ?? activeSub.remainingExterior ?? activeSub.exteriorWashes ?? 0;
+          const remInt = activeSub.remainingCredits?.interiorCleaning ?? activeSub.remainingInterior ?? activeSub.interiorCleanings ?? 0;
+          const usedExt = activeSub.usedCredits?.exteriorWash ?? activeSub.usedExterior ?? 0;
+          const usedInt = activeSub.usedCredits?.interiorCleaning ?? activeSub.usedInterior ?? 0;
+          const totalExt = activeSub.totalCredits?.exteriorWash ?? (remExt + usedExt);
+          const totalInt = activeSub.totalCredits?.interiorCleaning ?? (remInt + usedInt);
+          const totalWashes = totalExt + totalInt;
+          const usedWashes = usedExt + usedInt;
+          const remainingWashes = remExt + remInt;
+          const expDate = activeSub.expiryDate || activeSub.expiresAt;
+          const purDate = activeSub.purchaseDate || activeSub.createdAt;
+          return (
+            <View style={[styles.activeBanner, { gap: 10 }]}>
+              <View style={[styles.activeBannerTop, { justifyContent: 'space-between' }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                  <Crown size={18} color="#FF6B00" />
+                  <Text style={styles.activeBannerTitle}>
+                    {activeSub.planSnapshot?.name || activeSub.planName || activeSub.planId?.name || 'Membership'} Plan
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: remainingWashes > 0 ? '#059669' : '#DC2626' }}>
+                  {remainingWashes > 0 ? 'Status: Active' : 'Exhausted'}
+                </Text>
+              </View>
+              {activeSub.membershipId ? (
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#FF6B00' }}>
+                  ID: {activeSub.membershipId}
+                </Text>
+              ) : null}
+              <Text style={styles.activeBannerMeta}>
+                Total: {totalWashes} • Used: {usedWashes} • Left: {remainingWashes} ({remExt} Ext / {remInt} Int)
               </Text>
-            </View>
-            <Text style={styles.activeBannerMeta}>
-              Remaining: {activeSub.remainingExterior ?? activeSub.exteriorWashes ?? 0} Exterior •{' '}
-              {activeSub.remainingInterior ?? activeSub.interiorCleanings ?? 0} Interior
-            </Text>
-            {activeSub.expiresAt && (
               <Text style={styles.activeBannerExp}>
-                Expires: {new Date(activeSub.expiresAt).toLocaleDateString('en-IN')}
+                {purDate ? `Purchased: ${new Date(purDate).toLocaleDateString('en-IN')} • ` : ''}
+                {expDate ? `Expires: ${new Date(expDate).toLocaleDateString('en-IN')}` : ''}
               </Text>
-            )}
-          </View>
-        )}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                {remainingWashes > 0 ? (
+                  <TouchableOpacity
+                    style={[styles.selectBtn, { flex: 1, marginTop: 0 }]}
+                    onPress={() => onNavigate?.('Bookings')}
+                  >
+                    <Text style={styles.selectBtnText}>Book Car Wash</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.selectBtn, { flex: 1, marginTop: 0 }]}
+                    onPress={() => setShowOtherPlans(true)}
+                  >
+                    <Text style={styles.selectBtnText}>Renew Membership</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={[styles.selectBtn, { flex: 1, marginTop: 0, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#FF6B00' }]}
+                  onPress={() => setShowOtherPlans((p) => !p)}
+                >
+                  <Text style={[styles.selectBtnText, { color: '#FF6B00' }]}>
+                    {showOtherPlans ? 'Hide Plans' : 'View Other Plans'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          );
+        })()}
 
-        {loading ? (
+        {(!activeSub || showOtherPlans) && (loading ? (
           <View style={styles.centerBox}>
             <ActivityIndicator size="large" color="#FF6B00" />
             <Text style={styles.loadingText}>Loading membership plans...</Text>
@@ -169,7 +226,7 @@ export default function MembershipPlansScreen({
                 <View style={styles.benefitsRow}>
                   <CheckCircle2 size={15} color="#FF6B00" />
                   <Text style={styles.benefitText}>
-                    {plan.exteriorWashes || 0} Exterior Washes &amp; {plan.interiorCleanings || 0} Interior Cleanings
+                    {plan.serviceCredits?.exteriorWash ?? plan.exteriorWashes ?? plan.exterior_washes ?? 0} Exterior Washes &amp; {plan.serviceCredits?.interiorCleaning ?? plan.interiorCleanings ?? plan.interior_cleanings ?? 0} Interior Cleanings
                   </Text>
                 </View>
                 {plan.description ? (
@@ -190,7 +247,7 @@ export default function MembershipPlansScreen({
               </View>
             );
           })
-        )}
+        ))}
       </ScrollView>
 
       {/* Plan Details Preview Modal */}

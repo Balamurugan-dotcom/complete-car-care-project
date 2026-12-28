@@ -158,35 +158,45 @@ export default function ServiceCentersScreen({
           </View>
 
           <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 }}>Available Services</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 }}>
+          <View style={{ gap: 12 }}>
             {displayServices.map((srv) => (
               <View
                 key={srv.id}
                 style={{
-                  width: '48.4%',
+                  width: '100%',
+                  flexDirection: 'row',
+                  alignItems: 'center',
                   backgroundColor: COLORS.white,
                   borderRadius: 16,
-                  padding: 12,
+                  padding: 14,
                   borderWidth: 1,
-                  borderColor: COLORS.border,
-                  justifyContent: 'space-between',
-                  gap: 6,
+                  borderColor: '#F1F5F9',
+                  gap: 12,
                 }}
               >
-                <View>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#F97316', textTransform: 'uppercase' }}>{srv.category}</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary, marginTop: 2 }} numberOfLines={1}>{srv.name}</Text>
-                  <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 2 }} numberOfLines={2}>{srv.description}</Text>
+                <View style={{ width: 80, height: 80, borderRadius: 12, backgroundColor: '#FFF3E8', alignItems: 'center', justifyContent: 'center' }}>
+                  <MapPin size={26} color="#F97316" strokeWidth={1.75} />
                 </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>₹{srv.price}</Text>
-                  <TouchableOpacity
-                    style={{ backgroundColor: '#F97316', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
-                    onPress={() => onBookService && onBookService(selectedCenter, srv)}
-                  >
-                    <Text style={{ color: COLORS.white, fontSize: 11, fontWeight: '800' }}>Book</Text>
-                  </TouchableOpacity>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#F97316', textTransform: 'uppercase' }} numberOfLines={1}>
+                    {srv.category}
+                  </Text>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }} numberOfLines={2}>
+                    {srv.name}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: '#64748B' }} numberOfLines={2}>
+                    {srv.description}
+                  </Text>
+                  <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
+                    ₹{Number(srv.price || 0).toLocaleString('en-IN')}
+                  </Text>
                 </View>
+                <TouchableOpacity
+                  style={{ backgroundColor: '#F97316', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, alignSelf: 'flex-end' }}
+                  onPress={() => onBookService?.(selectedCenter, { ...srv, id: srv.id || srv._id })}
+                >
+                  <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '800' }}>Book</Text>
+                </TouchableOpacity>
               </View>
             ))}
           </View>

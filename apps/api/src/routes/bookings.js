@@ -696,7 +696,11 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
 
 router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot, serviceName, services, serviceImage, serviceEstimate, gstAmount, totalAmount, advancePaid, balanceDue, paymentMethod, paymentStatus } = req.body;
+    const { vehicleId, servicePincode, serviceAddress, serviceMode: rawServiceMode, franchiseId, serviceId, scheduledDate, timeSlot, serviceName, services, serviceImage, serviceEstimate, gstAmount, totalAmount, advancePaid, balanceDue, paymentMethod, paymentStatus } = req.body;
+    const rawModeLower = String(rawServiceMode || '').trim().toLowerCase();
+    const serviceMode = ['doorstep', 'pickup', 'doorstep pickup', 'pickup & drop'].includes(rawModeLower)
+      ? 'doorstep'
+      : 'shop_visit';
     const [vehicle, franchise] = await Promise.all([
       Vehicle.findById(vehicleId),
       Franchise.findById(franchiseId),

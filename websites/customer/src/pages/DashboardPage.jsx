@@ -95,6 +95,7 @@ export default function DashboardPage() {
   const [showAllPlans, setShowAllPlans] = useState(false);
 
   const [selectedPlan, setSelectedPlan] = useState(null);
+  const [previewPlan, setPreviewPlan] = useState(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [gatewayMethod, setGatewayMethod] = useState('UPI');
   const [gatewayProcessing, setGatewayProcessing] = useState(false);
@@ -421,6 +422,7 @@ export default function DashboardPage() {
                       CCCP Digital Wash Pass
                     </span>
                     <h3 className="text-2xl font-extrabold mt-2.5 tracking-tight">{membership.planName} Plan</h3>
+                    <p className="font-mono text-sm font-bold text-amber-300 mt-1 tracking-wide">{membership.id}</p>
                     <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-md bg-white/15 text-sky-100 text-xs font-medium">
                       {membership.summary}
                     </span>
@@ -501,19 +503,29 @@ export default function DashboardPage() {
                   </button>
                   <button
                     onClick={() => {
-                      const plan = MEMBERSHIP_PLANS.find((p) => p.id === membership.planId) || MEMBERSHIP_PLANS[0];
-                      setSelectedPlan(plan);
-                      setShowPaymentModal(true);
+                      const plan = (membershipPlans || []).find((p) => String(p._id || p.id) === String(membership.planId)) || (membershipPlans || [])[0];
+                      if (plan) {
+                        setPreviewPlan(plan);
+                      }
                     }}
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
                   >
                     <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
                     Renew Membership
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPlans((prev) => !prev)}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#E5091B] hover:bg-red-50"
+                  >
+                    {showAllPlans ? 'Hide Other Plans' : 'View Other Plans'}
+                  </button>
                 </div>
               </div>
             </div>
-          ) : (membershipPlans || []).length === 0 ? (
+          ) : null}
+
+          {(!membership || showAllPlans) && ((membershipPlans || []).length === 0 ? (
             <div className="py-8 text-center text-xs text-[#666666] border border-dashed border-[#EBEBEB] rounded-xl">
               No active Car Wash Membership plans available right now.
             </div>
@@ -536,7 +548,7 @@ export default function DashboardPage() {
                     </p>
                     <p className="text-xs text-[#666666] mt-2">
                       {plan.summary ||
-                        `${plan.exteriorWashes || 0} Exterior Washes & ${plan.interiorCleanings || 0} Interior Cleanings`}
+                        `${plan.serviceCredits?.exteriorWash ?? plan.exteriorWashes ?? plan.exterior_washes ?? 0} Exterior Washes & ${plan.serviceCredits?.interiorCleaning ?? plan.interiorCleanings ?? plan.interior_cleanings ?? 0} Interior Cleanings`}
                     </p>
                     {plan.description ? (
                       <p className="text-[11px] text-[#888888] mt-1">{plan.description}</p>
@@ -544,8 +556,7 @@ export default function DashboardPage() {
                   </div>
                   <button
                     onClick={() => {
-                      setSelectedPlan(plan);
-                      setShowPaymentModal(true);
+                      setPreviewPlan(plan);
                     }}
                     className="mt-5 w-full py-2.5 rounded-xl bg-[#171717] hover:bg-[#E5091B] text-white text-xs font-bold transition-colors"
                   >
@@ -554,7 +565,7 @@ export default function DashboardPage() {
                 </div>
               ))}
             </div>
-          )}
+          ))}
         </section>
 
         {/* 3. My Vehicles & 4/5. Upcoming Bookings + Live Tracking */}
@@ -660,6 +671,64 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Plan Details Preview Modal */}
+      {previewPlan &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setPreviewPlan(null)}>
+            <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200 p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-lg font-extrabold text-[#171717]">{previewPlan.name}</h3>
+                  <p className="text-xs text-[#666666] mt-0.5">
+                    Validity: {previewPlan.durationLabel || `${previewPlan.duration || previewPlan.durationMonths || previewPlan.validity || previewPlan.validityMonths || 1} ${previewPlan.durationUnit || 'Month(s)'}`}
+                  </p>
+                </div>
+                <p className="text-2xl font-extrabold text-[#E5091B]">
+                  ₹{Number(previewPlan.price || 0).toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="space-y-2 text-xs text-slate-700">
+                <p className="font-bold uppercase tracking-wider text-slate-400 text-[11px]">Included Benefits</p>
+                <ul className="space-y-1.5 list-disc pl-4">
+                  <li>{previewPlan.serviceCredits?.exteriorWash ?? previewPlan.exteriorWashes ?? previewPlan.exterior_washes ?? 0} Exterior Washes</li>
+                  <li>{previewPlan.serviceCredits?.interiorCleaning ?? previewPlan.interiorCleanings ?? previewPlan.interior_cleanings ?? 0} Interior Cleanings</li>
+                  {Array.isArray(previewPlan.benefits) && previewPlan.benefits.map((b, i) => (
+                    <li key={i}>{b}</li>
+                  ))}
+                </ul>
+                {previewPlan.description && (
+                  <div className="pt-2">
+                    <p className="font-bold uppercase tracking-wider text-slate-400 text-[11px] mb-1">Description</p>
+                    <p className="text-slate-600 leading-relaxed">{previewPlan.description}</p>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-3 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setPreviewPlan(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const chosen = previewPlan;
+                    setPreviewPlan(null);
+                    setSelectedPlan(chosen);
+                    setShowPaymentModal(true);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold transition"
+                >
+                  Proceed to Payment
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       {/* Membership Payment Gateway Modal */}
       {showPaymentModal &&
         selectedPlan &&
@@ -687,7 +756,9 @@ export default function DashboardPage() {
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between">
                   <div className="text-xs space-y-0.5">
                     <p className="font-bold text-slate-900">{selectedPlan.summary}</p>
-                    <p className="text-slate-500">Validity: {selectedPlan.durationLabel}</p>
+                    <p className="text-slate-500">
+                      Validity: {selectedPlan.durationLabel || `${selectedPlan.duration || selectedPlan.durationMonths || selectedPlan.validity || selectedPlan.validityMonths || 1} ${selectedPlan.durationUnit || 'Month(s)'}`}
+                    </p>
                   </div>
                   <p className="text-xl font-extrabold text-[#0B2545]">
                     ₹{selectedPlan.price.toLocaleString('en-IN')}

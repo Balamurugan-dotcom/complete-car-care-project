@@ -49,13 +49,14 @@ export default function MembershipPlansScreen({
     (m) => String(m.status || '').toLowerCase() === 'active'
   );
 
+  const [previewPlan, setPreviewPlan] = useState(null);
   const [checkoutPlan, setCheckoutPlan] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [paymentSuccess, setPaymentSuccess] = useState(null);
 
   const handleSelectPlan = (plan) => {
     setPaymentSuccess(null);
-    setCheckoutPlan(plan);
+    setPreviewPlan(plan);
   };
 
   const handleConfirmDemoPayment = async (simulateFail = false) => {
@@ -191,6 +192,58 @@ export default function MembershipPlansScreen({
           })
         )}
       </ScrollView>
+
+      {/* Plan Details Preview Modal */}
+      <Modal visible={Boolean(previewPlan)} transparent animationType="slide" onRequestClose={() => setPreviewPlan(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 }}>
+            {previewPlan && (
+              <View>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A' }}>{previewPlan.name}</Text>
+                <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                  Validity: {previewPlan.duration || previewPlan.durationMonths || 1} {previewPlan.durationUnit || 'Month(s)'}
+                </Text>
+                <Text style={{ fontSize: 22, fontWeight: '800', color: '#FF6B00', marginTop: 8 }}>
+                  ₹{Number(previewPlan.price || 0).toLocaleString('en-IN')}
+                </Text>
+                <View style={{ backgroundColor: '#FFF7ED', borderRadius: 12, padding: 12, marginTop: 12, gap: 4 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#9A3412' }}>Included Washes & Benefits</Text>
+                  <Text style={{ fontSize: 12, color: '#334155' }}>
+                    • {previewPlan.serviceCredits?.exteriorWash ?? previewPlan.exteriorWashes ?? 0} Exterior Washes
+                  </Text>
+                  <Text style={{ fontSize: 12, color: '#334155' }}>
+                    • {previewPlan.serviceCredits?.interiorCleaning ?? previewPlan.interiorCleanings ?? 0} Interior Cleanings
+                  </Text>
+                  {Array.isArray(previewPlan.benefits) && previewPlan.benefits.map((b, idx) => (
+                    <Text key={idx} style={{ fontSize: 12, color: '#334155' }}>• {b}</Text>
+                  ))}
+                  {Boolean(previewPlan.description) && (
+                    <Text style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>{previewPlan.description}</Text>
+                  )}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: '#CBD5E1', alignItems: 'center' }}
+                    onPress={() => setPreviewPlan(null)}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Close</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.selectBtn, { flex: 1, marginTop: 0 }]}
+                    onPress={() => {
+                      const chosen = previewPlan;
+                      setPreviewPlan(null);
+                      setCheckoutPlan(chosen);
+                    }}
+                  >
+                    <Text style={styles.selectBtnText}>Proceed to Payment</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={Boolean(checkoutPlan)} transparent animationType="slide" onRequestClose={() => !purchasingId && setCheckoutPlan(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' }}>

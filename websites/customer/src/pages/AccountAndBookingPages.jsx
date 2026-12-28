@@ -3653,7 +3653,7 @@ export function BookServicePage() {
                           membershipId: selectedMembership._id,
                           vehicleId: vehId,
                           franchiseId: ctrId,
-                          serviceType: 'exterior_wash',
+                          serviceType: (selectedMembership.remainingCredits?.exteriorWash || 0) > 0 ? 'exterior_wash' : 'interior_cleaning',
                           bookingDate: date,
                           bookingSlot: slot,
                         }),

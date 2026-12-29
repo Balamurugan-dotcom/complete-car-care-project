@@ -99,7 +99,7 @@ router.get(['/dashboard', '/dashboard-summary'], async (req, res) => {
         .lean(),
       Inventory.find(filter).lean(),
       FranchiseService.countDocuments(filter),
-      EmergencyBooking.find(filter).sort({ createdAt: -1 }).limit(50).lean(),
+      EmergencyBooking.find(fId ? { $or: [{ franchiseId: fId }, { franchiseId: null }] } : {}).sort({ createdAt: -1 }).limit(50).lean(),
       StoreOrder.find(filter).sort({ createdAt: -1 }).limit(50).lean(),
     ]);
 

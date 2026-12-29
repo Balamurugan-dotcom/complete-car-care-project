@@ -59,8 +59,8 @@ export function LoginPage() {
   const location = useLocation();
   const returnTo = location.state?.from || sessionStorage.getItem('cccp_return_to') || '/dashboard';
   const redirectMsg = location.state?.message;
-  const [identifier, setIdentifier] = useState('arjun@example.com');
-  const [password, setPassword] = useState('Password@123');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
@@ -251,6 +251,10 @@ export function LoginPage() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setLoginError('');
+                  if (!identifier.trim() || !password) {
+                    setLoginError('Please enter your email or phone number and password.');
+                    return;
+                  }
                   setLoggingIn(true);
                   const res = await login(identifier, password);
                   setLoggingIn(false);
@@ -268,11 +272,13 @@ export function LoginPage() {
                     Email or Phone Number
                   </label>
                   <input
+                    required
                     value={identifier}
                     onChange={(e) => {
                       setIdentifier(e.target.value);
                       if (loginError) setLoginError('');
                     }}
+                    autoComplete="username"
                     placeholder="Registered Email or 10-digit Mobile"
                     className="w-full px-4 py-2.5 rounded-xl border text-sm"
                   />
@@ -283,12 +289,14 @@ export function LoginPage() {
                   </label>
                   <div className="relative">
                     <input
+                      required
                       type={show ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => {
                         setPassword(e.target.value);
                         if (loginError) setLoginError('');
                       }}
+                      autoComplete="current-password"
                       placeholder="Password"
                       className="w-full px-4 py-2.5 rounded-xl border text-sm pr-10"
                     />

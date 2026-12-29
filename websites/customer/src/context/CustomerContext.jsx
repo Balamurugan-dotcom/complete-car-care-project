@@ -578,7 +578,7 @@ export function CustomerProvider({ children }) {
     });
   }, []);
 
-  const login = async (emailOrMobile, password = 'Password@123') => {
+  const login = async (emailOrMobile, password = '') => {
     try {
       const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',

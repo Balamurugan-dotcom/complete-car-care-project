@@ -219,33 +219,58 @@ function normalizeServerInventory(item) {
   };
 }
 
-function normalizeEmergency(e) {
-  const dt = e.createdAt ? new Date(e.createdAt) : new Date();
+export function mapEmergencyStatusToUi(rawStatus) {
+  const s = String(rawStatus || 'pending').toLowerCase();
+  if (['new', 'pending'].includes(s)) return 'New';
+  if (s === 'accepted') return 'Accepted';
+  if (['dispatched', 'assigned'].includes(s)) return 'Assigned';
+  if (s === 'in_progress' || s === 'in progress') return 'In Progress';
+  if (['resolved', 'completed'].includes(s)) return 'Completed';
+  if (['cancelled', 'rejected'].includes(s)) return 'Rejected';
+  return rawStatus ? String(rawStatus).charAt(0).toUpperCase() + String(rawStatus).slice(1) : 'New';
+}
+
+export function normalizeEmergency(e = {}) {
+  const dt = e.createdAt ? new Date(e.createdAt) : null;
+  const validDate = dt && !Number.isNaN(dt.getTime());
+  const vehicleBrand = e.vehicleBrand || e.vehicleMake || '';
+  const vehicleModel = e.vehicleModel || e.vehicle || '';
+  const regNumber = e.vehicleRegNo || e.vehicleReg || e.regNumber || e.regNo || '';
+  const locationText = e.locationText || e.location || e.address || e.pickupLocation || '';
+  const rawStatus = e.rawStatus || e.status || 'pending';
   return {
-    id: e.ticketCode || e._id,
-    backendId: e._id,
+    id: e.ticketCode || e.id || e._id,
+    backendId: e.backendId || e._id || e.id,
     customerName: e.customerName || 'Customer',
-    mobile: e.customerPhone || e.mobile || '—',
-    email: e.email || '—',
-    vehicleBrand: e.vehicleBrand || '',
-    vehicleModel: e.vehicleModel || 'Vehicle',
-    regNumber: e.vehicleRegNo || e.regNumber || '—',
+    mobile: e.customerPhone || e.phone || e.mobile || '—',
+    customerPhone: e.customerPhone || e.phone || e.mobile || '',
+    email: e.email || '',
+    vehicleBrand,
+    vehicleModel: vehicleModel || (vehicleBrand ? '' : 'Vehicle'),
+    regNumber: regNumber || '—',
     vehicleType: e.vehicleType || 'Car',
-    serviceCategory: e.issueType || e.serviceCategory || 'Breakdown Assistance',
+    serviceCategory: e.issueType || e.serviceCategory || e.category || 'Engine Breakdown',
     problemDescription: e.notes || e.problemDescription || 'Roadside assistance requested.',
-    pickupLocation: e.locationText || e.pickupLocation || e.address || '',
+    fuelType: e.fuelType || '',
+    fuelQuantity: e.fuelQuantity || '',
+    pickupLocation: e.pickupLocation || locationText,
     destinationLocation: e.destinationLocation || '',
-    locationText: e.locationText || '',
-    address: e.locationText || e.address || e.pickupLocation || '',
+    locationText,
+    address: locationText,
+    landmark: e.landmark || '',
+    city: e.city || '',
     district: e.district || '',
     state: e.state || '',
     pincode: e.pincode || '',
     lat: e.latitude ?? e.lat ?? null,
     lng: e.longitude ?? e.lng ?? null,
-    date: dt.toISOString().split('T')[0],
-    time: dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+    latitude: e.latitude ?? e.lat ?? null,
+    longitude: e.longitude ?? e.lng ?? null,
+    date: e.date || (validDate ? dt.toISOString().split('T')[0] : ''),
+    time: e.time || (validDate ? dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''),
     priority: e.priority || 'High',
-    status: e.status || 'pending',
+    status: mapEmergencyStatusToUi(rawStatus),
+    rawStatus,
     technicianId: e.assignedTechId?._id || e.assignedTechId || e.technicianId?._id || e.technicianId || '',
     technicianName: e.assignedTechName || e.assignedTechId?.name || e.technicianName || '',
     etaMinutes: e.etaMinutes || null,
@@ -912,9 +937,32 @@ export function FranchiseProvider({ children }) {
   const updateEmergencyBooking = async (id, patch) => {
     const target = data.emergencyBookings.find((e) => e.id === id || e.backendId === id);
     const backendId = target?.backendId || id;
+    const statusMap = {
+      new: 'pending',
+      pending: 'pending',
+      accepted: 'accepted',
+      assigned: 'dispatched',
+      dispatched: 'dispatched',
+      'in progress': 'in_progress',
+      in_progress: 'in_progress',
+      completed: 'resolved',
+      resolved: 'resolved',
+      rejected: 'cancelled',
+      cancelled: 'cancelled',
+    };
+    const payload = { ...patch };
+    if (typeof payload.status === 'string') {
+      payload.status = statusMap[payload.status.toLowerCase()] || payload.status.toLowerCase();
+    }
+    if (payload.technicianId && !payload.assignedTechId) {
+      payload.assignedTechId = payload.technicianId;
+    }
+    if (payload.technicianName && !payload.assignedTechName) {
+      payload.assignedTechName = payload.technicianName;
+    }
     await authFetch(`/api/v1/emergency-bookings/${backendId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify(patch),
+      body: JSON.stringify(payload),
     });
     await refreshLiveData();
   };

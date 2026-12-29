@@ -278,28 +278,6 @@ const state = {
       createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
     },
   ],
-  pincodes: [
-    {
-      _id: 'pin-01',
-      state: 'Karnataka',
-      district: 'Bengaluru Urban',
-      city: 'Bengaluru',
-      pincode: '560038',
-      isActive: true,
-      mappedFranchises: [
-        { franchiseId: { _id: 'fr-01', garageName: 'AutoCare Hub Indiranagar', franchiseCode: 'FIC-FR-001', kycStatus: 'verified' } },
-      ],
-    },
-    {
-      _id: 'pin-02',
-      state: 'Karnataka',
-      district: 'Bengaluru Urban',
-      city: 'Bengaluru',
-      pincode: '560034',
-      isActive: true,
-      mappedFranchises: [],
-    },
-  ],
   catalog: [
     {
       _id: 'srv-01',
@@ -1693,24 +1671,6 @@ offlineHandler.patch('/admin/franchises/:id/kyc', authorizeRoles('admin'), async
     if (!Array.isArray(f.approvedPincodes) || !f.approvedPincodes.includes(f.pincode)) {
       f.approvedPincodes = [...new Set([...(f.approvedPincodes || []), f.pincode])];
     }
-    let pin = state.pincodes.find((p) => p.pincode === f.pincode);
-    if (!pin) {
-      pin = {
-        _id: `pin-${Date.now()}`,
-        state: f.state || 'Karnataka',
-        district: f.district || f.city || '',
-        city: f.city || '',
-        pincode: f.pincode,
-        isActive: true,
-        mappedFranchises: [],
-      };
-      state.pincodes.push(pin);
-    }
-    if (!pin.mappedFranchises.some((m) => (m.franchiseId?._id || m.franchiseId) === f._id)) {
-      pin.mappedFranchises.push({
-        franchiseId: { _id: f._id, garageName: f.garageName, franchiseCode: f.franchiseCode, kycStatus: 'verified' },
-      });
-    }
   }
 
   let emailNotification = null;
@@ -1793,14 +1753,6 @@ offlineHandler.patch('/admin/franchises/:id/status', authorizeRoles('admin'), (r
 
   emitRealtimeEvent({ event: 'center:updated', data: f, isPublic: true });
   return ok(res, `Franchise ${nextFranchiseStatus} successfully`, f);
-});
-
-// Pincodes
-offlineHandler.get('/admin/pincodes', authorizeRoles('admin', 'service_sup'), (req, res) => ok(res, 'Pincodes fetched', state.pincodes));
-offlineHandler.post('/admin/pincodes', authorizeRoles('admin'), (req, res) => {
-  const created = { _id: `pin-${Date.now()}`, ...req.body, isActive: true, mappedFranchises: [] };
-  state.pincodes.push(created);
-  return ok(res, 'Pincode created', created, 201);
 });
 
 // Catalog

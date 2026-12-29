@@ -71,7 +71,7 @@ const PAGE_SUBTITLES = {
   '/admin': 'Platform overview, new garage approvals, payouts, and urgent issues.',
   '/admin/dashboard': 'Platform overview, new garage approvals, payouts, and urgent issues.',
   '/admin/onboarding': 'Check new garage documents, assign codes, and approve portal access.',
-  '/admin/franchises': 'Manage approved partner garages, service areas, and PIN codes.',
+  '/admin/franchises': 'Manage approved partner garages and applications.',
   '/admin/catalog': 'Set standard car service packages, prices, and doorstep fees.',
   '/admin/ledger': 'Track customer payments, hold periods, and bank transfers to garages.',
   '/admin/settlements': 'Review completed bookings and send payouts to partner garages.',
@@ -94,7 +94,6 @@ export function AdminPortal() {
   const [inboxTab, setInboxTab] = useState('escalations');
   const [escalations, setEscalations] = useState([]);
   const [franchises, setFranchises] = useState([]);
-  const [pincodes, setPincodes] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [settlements, setSettlements] = useState([]);
   const [settlementTab, setSettlementTab] = useState('ready');
@@ -278,8 +277,6 @@ export function AdminPortal() {
   const [governanceReason, setGovernanceReason] = useState('');
   const [governanceBusy, setGovernanceBusy] = useState(false);
   const [governanceError, setGovernanceError] = useState('');
-  const [newPincode, setNewPincode] = useState({ state: 'Karnataka', district: 'Bengaluru Urban', city: 'Bengaluru', pincode: '' });
-  const [franchisesTab, setFranchisesTab] = useState('garages');
   const [franchiseStatusFilter, setFranchiseStatusFilter] = useState('all');
   const [franchiseSearch, setFranchiseSearch] = useState('');
 
@@ -320,7 +317,6 @@ export function AdminPortal() {
       api.get('/admin/dashboard-stats'),
       api.get('/reports'),
       api.get('/admin/franchises'),
-      api.get('/admin/pincodes'),
       api.get('/public/catalog'),
       api.get('/admin/settlements'),
       api.get('/admin/ledger'),
@@ -335,11 +331,10 @@ export function AdminPortal() {
       api.get('/service-sup/daily-reports'),
       api.get('/insurance/daily-reports'),
     ]);
-    const [s, e, f, pin, cat, st, ldg, o, prod, p, rc, stf, cust, sw, logs, sdr, idr] = results;
+    const [s, e, f, cat, st, ldg, o, prod, p, rc, stf, cust, sw, logs, sdr, idr] = results;
     if (s.status === 'fulfilled') setStats(s.value.data);
     if (e.status === 'fulfilled') setEscalations(e.value.data || []);
     if (f.status === 'fulfilled') setFranchises(f.value.data || []);
-    if (pin.status === 'fulfilled') setPincodes(pin.value.data || []);
     if (cat.status === 'fulfilled') setCatalog(cat.value.data || []);
     if (st.status === 'fulfilled') setSettlements(st.value.data || []);
     if (ldg.status === 'fulfilled' && ldg.value.data) setLedgerData(ldg.value.data);
@@ -728,14 +723,6 @@ export function AdminPortal() {
     }
   };
 
-  const handleAddPincode = async (e) => {
-    e.preventDefault();
-    await api.post('/admin/pincodes', newPincode);
-    setNewPincode({ state: 'Karnataka', district: 'Bengaluru Urban', city: 'Bengaluru', pincode: '' });
-    notify('Pincode added.');
-    loadAll();
-  };
-
   const pendingKycCount = franchises.filter((f) => f.kycStatus === 'pending').length;
   const openEscCount = escalations.filter((e) => e.status === 'open').length;
   const readySettleCount = settlements.filter((s) => s.settlementStatus === 'ready_for_payout').length;
@@ -901,7 +888,7 @@ export function AdminPortal() {
               </div>
               <div className="flex items-center justify-between gap-2 w-full mt-3 pt-2 border-t border-black/5">
                 <span className="text-xs font-medium text-slate-500 dark:text-blue-200/80 truncate">
-                  {pincodes.length} service areas · {pendingKycs.length} pending approval
+                  {pendingKycs.length} pending approval
                 </span>
                 <ArrowUpRight size={15} strokeWidth={1.75} className="text-blue-400 group-hover:text-blue-700 dark:group-hover:text-blue-300 transition-colors shrink-0" />
               </div>
@@ -1487,32 +1474,6 @@ export function AdminPortal() {
         };
         return (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setFranchisesTab('garages')}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
-                franchisesTab === 'garages' ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              Garages &amp; Applications ({franchises.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFranchisesTab('pincodes')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${
-                franchisesTab === 'pincodes' ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <MapPin size={14} strokeWidth={1.75} />
-              Pincode Management
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${franchisesTab === 'pincodes' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
-                {pincodes.length}
-              </span>
-            </button>
-          </div>
-
-          {franchisesTab === 'garages' && (
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-bold text-base text-slate-900">Franchise Applications &amp; Approved Garages</h2>
@@ -1756,32 +1717,6 @@ export function AdminPortal() {
             </div>
             )}
           </div>
-          )}
-
-          {franchisesTab === 'pincodes' && (
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <h2 className="font-bold text-base text-slate-900">Pincode Management (State → District → City → Pincode)</h2>
-            <form onSubmit={handleAddPincode} className="grid sm:grid-cols-5 gap-2">
-              <input placeholder="State" value={newPincode.state} onChange={(e) => setNewPincode({ ...newPincode, state: e.target.value })} required className="px-3 py-2 rounded-lg border border-slate-300 text-xs" />
-              <input placeholder="District" value={newPincode.district} onChange={(e) => setNewPincode({ ...newPincode, district: e.target.value })} required className="px-3 py-2 rounded-lg border border-slate-300 text-xs" />
-              <input placeholder="City" value={newPincode.city} onChange={(e) => setNewPincode({ ...newPincode, city: e.target.value })} required className="px-3 py-2 rounded-lg border border-slate-300 text-xs" />
-              <input placeholder="6-Digit Pincode" value={newPincode.pincode} onChange={(e) => setNewPincode({ ...newPincode, pincode: e.target.value })} maxLength={6} required className="px-3 py-2 rounded-lg border border-slate-300 text-xs" />
-              <button type="submit" className="px-4 py-2 rounded-lg bg-[#D97706] text-white text-xs font-semibold">Add Pincode</button>
-            </form>
-            <div className="grid sm:grid-cols-3 gap-3">
-              {pincodes.map((p, idx) => (
-                <div key={p._id} className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                    <div className="font-bold text-sm text-[#0F294A]">{p.pincode} — {p.city}</div>
-                  </div>
-                  <div className="text-slate-500 mt-0.5">{p.district}, {p.state}</div>
-                  <div className="mt-1 font-semibold text-emerald-700">{p.mappedFranchises?.length || 0} Mapped Franchise(s)</div>
-                </div>
-              ))}
-            </div>
-          </div>
-          )}
         </div>
         );
       })()}
@@ -5845,12 +5780,24 @@ export function AdminPortal() {
             'Roadside Emergency',
           ])
         );
+        const activeFranchisePincodes = Array.from(
+          new Set(
+            franchises
+              .filter((f) => f.kycStatus === 'verified')
+              .flatMap((f) => [f.pincode, ...(Array.isArray(f.approvedPincodes) ? f.approvedPincodes : [])])
+              .map((code) => String(code || '').trim())
+              .filter((code) => /^\d{6}$/.test(code))
+          )
+        );
         const liveZoneSuggestions = Array.from(
           new Set([
             'Bengaluru South',
             'Bengaluru East',
             'Bengaluru Metro',
-            ...pincodes.map((p) => `${p.city || p.district || ''} (${p.pincode})`.trim()).filter(Boolean),
+            ...franchises
+              .filter((f) => f.kycStatus === 'verified')
+              .map((f) => [f.city || f.district || '', f.pincode ? `(${f.pincode})` : ''].filter(Boolean).join(' ').trim())
+              .filter(Boolean),
           ])
         );
         const passwordMismatch = Boolean(newStaff.confirmPassword && newStaff.password !== newStaff.confirmPassword);
@@ -6054,26 +6001,26 @@ export function AdminPortal() {
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Coverage Pincodes (from active zones)
+                          Coverage Pincodes (from verified garages)
                         </label>
                         <div className="flex flex-wrap gap-1.5 min-h-[38px] p-1.5 rounded-xl border border-slate-200 bg-slate-50/70">
-                          {pincodes.length === 0 ? (
-                            <span className="text-[11px] text-slate-400 px-1.5 py-1">No active pincodes configured</span>
+                          {activeFranchisePincodes.length === 0 ? (
+                            <span className="text-[11px] text-slate-400 px-1.5 py-1">No verified garage pincodes available</span>
                           ) : (
-                            pincodes.map((pc) => {
-                              const picked = newStaff.assignedPincodes.includes(pc.pincode);
+                            activeFranchisePincodes.map((code) => {
+                              const picked = newStaff.assignedPincodes.includes(code);
                               return (
                                 <button
-                                  key={pc._id || pc.pincode}
+                                  key={code}
                                   type="button"
-                                  onClick={() => toggleStaffPincode(pc.pincode)}
+                                  onClick={() => toggleStaffPincode(code)}
                                   className={`font-sans px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
                                     picked
                                       ? 'bg-[#5B52F0] text-white border-[#5B52F0]'
                                       : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
                                   }`}
                                 >
-                                  {pc.pincode}
+                                  {code}
                                 </button>
                               );
                             })

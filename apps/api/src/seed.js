@@ -1,6 +1,5 @@
 import bcrypt from 'bcryptjs';
 import { User } from './models/User.js';
-import { Pincode } from './models/Pincode.js';
 import { ServiceCatalog } from './models/ServiceCatalog.js';
 import { Franchise } from './models/Franchise.js';
 import { Vehicle } from './models/Vehicle.js';
@@ -243,42 +242,7 @@ export async function seedDatabaseIfEmpty() {
     isOnDuty: true,
   });
 
-  // 5. Pincodes (Multi-franchise per pincode)
-  await Pincode.create([
-    {
-      state: 'Karnataka',
-      district: 'Bengaluru Urban',
-      city: 'Bengaluru',
-      pincode: '560001',
-      isActive: true,
-      mappedFranchises: [
-        { franchiseId: franchise1._id, authorizedCategories: ['Foam & Interior Detailing', 'Periodic Car Maintenance', 'Ceramic & PPF Protection', 'AC, Battery & Mechanical'], allowedModes: ['shop_visit', 'doorstep'] },
-        { franchiseId: franchise2._id, authorizedCategories: ['Foam & Interior Detailing', 'Periodic Car Maintenance', 'Ceramic & PPF Protection'], allowedModes: ['shop_visit', 'doorstep'] },
-      ],
-    },
-    {
-      state: 'Karnataka',
-      district: 'Bengaluru Urban',
-      city: 'Bengaluru',
-      pincode: '560002',
-      isActive: true,
-      mappedFranchises: [
-        { franchiseId: franchise1._id, authorizedCategories: ['Foam & Interior Detailing', 'Periodic Car Maintenance'], allowedModes: ['shop_visit', 'doorstep'] },
-      ],
-    },
-    {
-      state: 'Karnataka',
-      district: 'Bengaluru Urban',
-      city: 'Bengaluru',
-      pincode: '560034',
-      isActive: true,
-      mappedFranchises: [
-        { franchiseId: franchise2._id, authorizedCategories: ['Foam & Interior Detailing', 'Ceramic & PPF Protection'], allowedModes: ['shop_visit', 'doorstep'] },
-      ],
-    },
-  ]);
-
-  // 6. ServiceCatalog
+  // 5. ServiceCatalog
   const services = await ServiceCatalog.create([
     {
       categoryName: 'Foam & Interior Detailing',

@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { ServiceCatalog } from '../models/ServiceCatalog.js';
-import { Pincode } from '../models/Pincode.js';
 import { Franchise } from '../models/Franchise.js';
 import { Vehicle } from '../models/Vehicle.js';
 import { ServiceBooking } from '../models/ServiceBooking.js';

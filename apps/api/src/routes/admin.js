@@ -3,7 +3,6 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
-import { Pincode } from '../models/Pincode.js';
 import { ServiceCatalog } from '../models/ServiceCatalog.js';
 import { ServiceBooking } from '../models/ServiceBooking.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
@@ -597,24 +596,6 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
       }).catch(() => {});
     }
 
-    // Sync pincode mappings
-    if (kycStatus === 'verified' && Array.isArray(approvedPincodes)) {
-      for (const pin of approvedPincodes) {
-        const pinDoc = await Pincode.findOne({ pincode: pin });
-        if (pinDoc) {
-          const exists = pinDoc.mappedFranchises.some((m) => String(m.franchiseId) === String(franchise._id));
-          if (!exists) {
-            pinDoc.mappedFranchises.push({
-              franchiseId: franchise._id,
-              authorizedCategories: franchise.authorizedServices,
-              allowedModes: franchise.supportedModes,
-            });
-            await pinDoc.save();
-          }
-        }
-      }
-    }
-
     await AuditLog.create({
       actorId: req.user._id,
       actorRole: req.user.role,
@@ -631,27 +612,6 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
         : `Franchise KYC updated to ${franchise.kycStatus}`,
       { ...franchise.toObject(), emailNotification }
     );
-  } catch (err) {
-    return fail(res, err.message, 500);
-  }
-});
-
-// Pincodes CRUD
-router.get('/pincodes', authorizeRoles('admin'), async (req, res) => {
-  try {
-    const pincodes = await Pincode.find().populate('mappedFranchises.franchiseId', 'garageName franchiseCode kycStatus').sort({ pincode: 1 });
-    return ok(res, 'Pincodes fetched', pincodes);
-  } catch (err) {
-    return fail(res, err.message, 500);
-  }
-});
-
-router.post('/pincodes', authorizeRoles('admin'), async (req, res) => {
-  try {
-    const { state, district, city, pincode } = req.body;
-    if (!state || !district || !city || !pincode) return fail(res, 'All fields required');
-    const created = await Pincode.create({ state, district, city, pincode, isActive: true, mappedFranchises: [] });
-    return ok(res, 'Pincode created', created, 201);
   } catch (err) {
     return fail(res, err.message, 500);
   }

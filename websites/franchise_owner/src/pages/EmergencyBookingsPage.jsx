@@ -18,9 +18,17 @@ import {
   ExternalLink,
   RefreshCw,
 } from 'lucide-react';
-import { useFranchise } from '../store/franchiseStore';
+import { useFranchise, normalizeEmergency } from '../store/franchiseStore';
 
 const EMERGENCY_CATEGORIES = [
+  'Flat Tire',
+  'Dead Battery',
+  'Engine Breakdown',
+  'Towing Needed',
+  'Fuel Empty',
+  'Key Lockout',
+  'Accident Recovery',
+  'Other',
   'Towing Service',
   'Fuel Delivery',
   'Puncture Assistance',
@@ -31,16 +39,23 @@ const EMERGENCY_CATEGORIES = [
 
 function getCategoryMeta(cat) {
   switch (cat) {
+    case 'Towing Needed':
     case 'Towing Service':
+    case 'Accident Recovery':
       return { icon: Truck, badge: 'bg-red-50 text-red-700 border-red-200' };
+    case 'Fuel Empty':
     case 'Fuel Delivery':
       return { icon: Fuel, badge: 'bg-amber-50 text-amber-700 border-amber-200' };
+    case 'Flat Tire':
     case 'Puncture Assistance':
       return { icon: CircleDot, badge: 'bg-orange-50 text-orange-700 border-orange-200' };
+    case 'Dead Battery':
     case 'Battery Jump Start':
       return { icon: BatteryCharging, badge: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'Engine Breakdown':
     case 'Breakdown Assistance':
       return { icon: Wrench, badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+    case 'Key Lockout':
     case 'Lockout Assistance':
       return { icon: KeyRound, badge: 'bg-purple-50 text-purple-700 border-purple-200' };
     default:
@@ -53,8 +68,7 @@ export default function EmergencyBookingsPage() {
   const [directBookings, setDirectBookings] = useState([]);
   const bookings = (data.emergencyBookings && data.emergencyBookings.length > 0) ? data.emergencyBookings : directBookings;
 
-  React.useEffect(() => {
-    refreshLiveData?.();
+  const fetchDirectEmergencies = React.useCallback(() => {
     const token = sessionStorage.getItem('cccp_franchise_session_v2') || localStorage.getItem('cccp_franchise_session_v2') || '';
     if (!token) return;
     fetch('/api/v1/emergency-bookings', {
@@ -63,27 +77,16 @@ export default function EmergencyBookingsPage() {
       .then((r) => r.json().catch(() => null))
       .then((json) => {
         if (Array.isArray(json?.data)) {
-          setDirectBookings(
-            json.data.map((e) => ({
-              id: e.ticketCode || e._id,
-              backendId: e._id,
-              customerName: e.customerName || 'Customer',
-              mobile: e.customerPhone || e.phone || '—',
-              vehicle: e.vehicleModel || 'Vehicle',
-              regNo: e.vehicleRegNo || '—',
-              category: e.issueType || 'Breakdown Assistance',
-              location: e.locationText || e.location || '—',
-              status: e.status ? e.status.charAt(0).toUpperCase() + e.status.slice(1) : 'New',
-              priority: e.priority || 'High',
-              createdAt: e.createdAt ? new Date(e.createdAt).toLocaleString('en-IN') : '',
-              technicianName: e.assignedTechName || '',
-              notes: e.notes || '',
-            }))
-          );
+          setDirectBookings(json.data.map(normalizeEmergency));
         }
       })
       .catch(() => { });
   }, []);
+
+  React.useEffect(() => {
+    refreshLiveData?.();
+    fetchDirectEmergencies();
+  }, [fetchDirectEmergencies]);
 
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('All');
@@ -100,6 +103,7 @@ export default function EmergencyBookingsPage() {
 
   const handleUpdate = async (id, patch) => {
     await updateEmergencyBooking(id, patch);
+    fetchDirectEmergencies();
   };
 
   const filtered = useMemo(() => {
@@ -107,10 +111,12 @@ export default function EmergencyBookingsPage() {
       const q = search.toLowerCase();
       const matchesQ =
         !q ||
-        b.id.toLowerCase().includes(q) ||
-        b.customerName.toLowerCase().includes(q) ||
-        b.mobile.toLowerCase().includes(q) ||
-        b.regNumber.toLowerCase().includes(q);
+        String(b.id || '').toLowerCase().includes(q) ||
+        String(b.customerName || '').toLowerCase().includes(q) ||
+        String(b.mobile || '').toLowerCase().includes(q) ||
+        String(b.regNumber || '').toLowerCase().includes(q) ||
+        String(b.vehicleModel || '').toLowerCase().includes(q) ||
+        String(b.locationText || b.address || '').toLowerCase().includes(q);
       const matchesCat = catFilter === 'All' || b.serviceCategory === catFilter;
       const matchesStatus = statusFilter === 'All' || b.status === statusFilter;
       const matchesPriority = priorityFilter === 'All' || b.priority === priorityFilter;
@@ -139,7 +145,10 @@ export default function EmergencyBookingsPage() {
         </div>
         <button
           type="button"
-          onClick={() => refreshLiveData()}
+          onClick={() => {
+            refreshLiveData();
+            fetchDirectEmergencies();
+          }}
           disabled={loadingLive}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#1E293B] w-fit"
         >
@@ -235,25 +244,46 @@ export default function EmergencyBookingsPage() {
                     <td className="p-3.5 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
                     <td className="p-3.5">
                       <p className="font-mono font-bold text-[#1E293B]">{b.id}</p>
-                      <p className="text-[11px] text-slate-400">{b.date} • {b.time}</p>
+                      {(b.date || b.time) && (
+                        <p className="text-[11px] text-slate-400">
+                          {[b.date, b.time].filter(Boolean).join(' • ')}
+                        </p>
+                      )}
                     </td>
                     <td className="p-3.5">
                       <p className="font-semibold text-[#1E293B]">{b.customerName}</p>
                       <p className="text-[11px] text-slate-500">{b.mobile}</p>
                     </td>
                     <td className="p-3.5">
-                      <p className="font-semibold text-[#1E293B]">{b.vehicleBrand} {b.vehicleModel}</p>
-                      <p className="text-[11px] font-mono text-slate-500">{b.regNumber}</p>
+                      <p className="font-semibold text-[#1E293B]">
+                        {[b.vehicleBrand, b.vehicleModel].filter(Boolean).join(' ') || 'Vehicle'}
+                      </p>
+                      {b.regNumber && b.regNumber !== '—' && (
+                        <p className="text-[11px] font-mono text-slate-500">{b.regNumber}</p>
+                      )}
                     </td>
                     <td className="p-3.5">
                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-semibold ${meta.badge}`}>
-                        <CatIcon className="w-3.5 h-3.5" strokeWidth={1.75} /> {b.serviceCategory}
+                        <CatIcon className="w-3.5 h-3.5" strokeWidth={1.75} /> {b.serviceCategory || 'Roadside Assistance'}
                       </span>
                     </td>
                     <td className="p-3.5 text-slate-600 min-w-[180px] max-w-[240px]">
-                      <p className="text-xs text-slate-700 leading-snug line-clamp-2" title={b.address}>
-                        {b.locationText || b.address || ''} {b.pincode ? `(${b.pincode})` : ''}
+                      <p className="text-xs text-slate-700 leading-snug line-clamp-2" title={b.locationText || b.address}>
+                        {(b.locationText || b.address) ? (
+                          <>
+                            {b.locationText || b.address}
+                            {b.pincode ? ` (${b.pincode})` : ''}
+                          </>
+                        ) : (
+                          b.pincode ? `Pincode ${b.pincode}` : 'Location pending'
+                        )}
                       </p>
+                      {(b.latitude ?? b.lat) != null && (b.longitude ?? b.lng) != null && (
+                        <p className="text-[10px] font-mono text-slate-400 mt-0.5 flex items-center gap-1">
+                          <MapPin className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                          {Number(b.latitude ?? b.lat).toFixed(4)}, {Number(b.longitude ?? b.lng).toFixed(4)}
+                        </p>
+                      )}
                     </td>
                     <td className="p-3.5">
                       <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-[#1E293B] text-[11px] font-semibold">
@@ -330,7 +360,14 @@ export default function EmergencyBookingsPage() {
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-bold text-[#1E293B]">Emergency Request — {viewBooking.id}</h3>
-                <p className="text-xs text-[#64748B]">{viewBooking.serviceCategory} • {viewBooking.date} at {viewBooking.time}</p>
+                <p className="text-xs text-[#64748B]">
+                  {[
+                    viewBooking.serviceCategory || 'Roadside Assistance',
+                    viewBooking.date && viewBooking.time ? `${viewBooking.date} at ${viewBooking.time}` : viewBooking.date || viewBooking.time,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')}
+                </p>
               </div>
               <button type="button" onClick={() => setViewBooking(null)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" strokeWidth={1.75} />
@@ -348,16 +385,20 @@ export default function EmergencyBookingsPage() {
                 <div>
                   <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Vehicle Details</p>
                   <p className="text-sm font-semibold text-[#1E293B] mt-0.5">
-                    {viewBooking.vehicleBrand} {viewBooking.vehicleModel}
+                    {[viewBooking.vehicleBrand, viewBooking.vehicleModel].filter(Boolean).join(' ') || 'Vehicle not specified'}
                   </p>
-                  <p className="font-mono text-slate-600 mt-0.5">{viewBooking.regNumber} • {viewBooking.vehicleType}</p>
+                  <p className="font-mono text-slate-600 mt-0.5">
+                    {[viewBooking.regNumber && viewBooking.regNumber !== '—' ? viewBooking.regNumber : '', viewBooking.vehicleType]
+                      .filter(Boolean)
+                      .join(' • ') || '—'}
+                  </p>
                 </div>
               </div>
 
               <div className="pt-4 space-y-1.5">
                 <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Emergency Breakdown Notes</p>
                 <p className="font-semibold text-red-700">{viewBooking.serviceCategory} ({viewBooking.priority} Priority)</p>
-                <p className="text-slate-700 leading-relaxed">{viewBooking.problemDescription}</p>
+                <p className="text-slate-700 leading-relaxed">{viewBooking.problemDescription || 'No additional breakdown notes provided.'}</p>
                 {viewBooking.fuelType && (
                   <p className="text-slate-600">Fuel Required: {viewBooking.fuelType} ({viewBooking.fuelQuantity})</p>
                 )}

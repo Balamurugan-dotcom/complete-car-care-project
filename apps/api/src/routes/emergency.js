@@ -1,6 +1,5 @@
 import express from 'express';
 import { EmergencyBooking } from '../models/EmergencyBooking.js';
-import { Pincode } from '../models/Pincode.js';
 import { Franchise } from '../models/Franchise.js';
 import { User } from '../models/User.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
@@ -67,14 +66,12 @@ router.post('/emergency-bookings', async (req, res) => {
 
     let franchiseId = null;
     if (pincode.length === 6) {
-      const pinDoc = await Pincode.findOne({ pincode, isActive: true });
-      const mapped = pinDoc?.mappedFranchises?.find((m) => m.franchiseId);
-      if (mapped?.franchiseId) {
-        franchiseId = mapped.franchiseId;
-      } else {
-        const exactFranchise = await Franchise.findOne({ pincode, kycStatus: 'verified', isActive: true });
-        if (exactFranchise) franchiseId = exactFranchise._id;
-      }
+      const exactFranchise = await Franchise.findOne({
+        $or: [{ pincode }, { approvedPincodes: pincode }],
+        kycStatus: 'verified',
+        isActive: true,
+      });
+      if (exactFranchise) franchiseId = exactFranchise._id;
     }
     if (!franchiseId) {
       const verified = await Franchise.find({ isActive: true }).sort({ createdAt: 1 }).lean();
@@ -214,11 +211,18 @@ router.patch(
       const ticket = await EmergencyBooking.findById(req.params.id);
       if (!ticket) return fail(res, 'Emergency ticket not found', 404);
 
-      if (
-        req.user.role === 'franchise_owner' &&
-        (!req.user.franchiseId || !ticket.franchiseId || String(ticket.franchiseId) !== String(req.user.franchiseId))
-      ) {
-        return fail(res, 'Forbidden: Ticket belongs to another franchise', 403);
+      let ownerFranchiseId = req.user.franchiseId || null;
+      if (req.user.role === 'franchise_owner') {
+        if (!ownerFranchiseId) {
+          const fr = await Franchise.findOne({ ownerId: req.user._id }).select('_id').lean();
+          ownerFranchiseId = fr?._id || null;
+        }
+        if (!ownerFranchiseId || (ticket.franchiseId && String(ticket.franchiseId) !== String(ownerFranchiseId))) {
+          return fail(res, 'Forbidden: Ticket belongs to another franchise', 403);
+        }
+        if (!ticket.franchiseId) {
+          ticket.franchiseId = ownerFranchiseId;
+        }
       }
 
       const previousTechId = ticket.assignedTechId ? String(ticket.assignedTechId) : null;

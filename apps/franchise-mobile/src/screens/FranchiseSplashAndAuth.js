@@ -90,6 +90,9 @@ export function FranchiseLoginScreen({ onLogin, onRegisterPress }) {
           <Text style={styles.welcomeTitle}>Owner Sign In</Text>
           <Text style={styles.welcomeSub}>Manage bookings, technicians &amp; revenue</Text>
 
+          <Text style={{ fontSize: 13, fontWeight: '600', color: '#1E293B', marginBottom: 6, marginLeft: 2 }}>
+            Email or Mobile Number
+          </Text>
           <View style={styles.inputRow}>
             <Phone size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
             <TextInput
@@ -103,6 +106,9 @@ export function FranchiseLoginScreen({ onLogin, onRegisterPress }) {
             />
           </View>
 
+          <Text style={{ fontSize: 13, fontWeight: '600', color: '#1E293B', marginBottom: 6, marginLeft: 2, marginTop: 14 }}>
+            Password
+          </Text>
           <View style={styles.inputRow}>
             <Lock size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
             <TextInput

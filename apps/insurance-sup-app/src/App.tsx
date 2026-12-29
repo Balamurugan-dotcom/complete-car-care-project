@@ -141,6 +141,67 @@ import {
   shareTextExport,
 } from './utils/fileUtils';
 
+function EmptyStateCard({
+  icon,
+  title,
+  subtitle,
+  onReset,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  onReset?: () => void;
+}) {
+  return (
+    <View
+      style={{
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#E5E7EB',
+        paddingVertical: 28,
+        paddingHorizontal: 20,
+        marginTop: 16,
+        alignItems: 'center',
+      }}
+    >
+      <View
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          backgroundColor: '#EEF2FF',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: 12,
+        }}
+      >
+        {icon}
+      </View>
+      <Text style={{ fontSize: 15, fontWeight: '600', color: '#374151', textAlign: 'center' }}>
+        {title}
+      </Text>
+      <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 4, textAlign: 'center' }}>
+        {subtitle}
+      </Text>
+      {onReset ? (
+        <TouchableOpacity
+          onPress={onReset}
+          style={{
+            marginTop: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 6,
+            borderRadius: 999,
+            backgroundColor: '#EEF2FF',
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '600', color: '#6366F1' }}>Reset Filters</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
 const SCREEN_META: Record<ScreenKey, { title: string; subtitle: string }> = {
   overview: { title: 'Dashboard', subtitle: 'Live Insurance Desk' },
   leads: { title: 'Insurance Leads', subtitle: 'Queue & Workspace' },
@@ -1944,11 +2005,11 @@ export default function App() {
 
       {leadsViewMode === 'list' ? (
         filteredLeads.length === 0 ? (
-          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, padding: cardPad }]}>
-            <Text style={[styles.rowSub, { color: theme.textSubtle, textAlign: 'center' }]}>
-              No leads match your current filter.
-            </Text>
-          </View>
+          <EmptyStateCard
+            icon={<FileCheck2 size={22} color="#6366F1" />}
+            title="No leads match your current filter."
+            subtitle="Try adjusting your search or stage filter."
+          />
         ) : (
           filteredLeads.map(lead => {
             const st = STAGE_META[lead.stage];
@@ -2100,6 +2161,26 @@ export default function App() {
         })}
       </ScrollView>
 
+      {filteredPolicies.length === 0 && !syncing ? (
+        <EmptyStateCard
+          icon={<FileCheck2 size={22} color="#6366F1" />}
+          title={
+            policyInsurerFilter !== 'all' || Boolean(policySearch?.trim())
+              ? 'No policies match your current filter'
+              : 'No policies found'
+          }
+          subtitle="Issued car insurance policies will appear here once activated."
+          onReset={
+            policyInsurerFilter !== 'all' || Boolean(policySearch?.trim())
+              ? () => {
+                  setPolicyInsurerFilter('all');
+                  setPolicySearch('');
+                }
+              : undefined
+          }
+        />
+      ) : null}
+
       {filteredPolicies.map(p => (
         <View key={p.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, padding: cardPad }]}>
           <View style={styles.between}>
@@ -2185,47 +2266,12 @@ export default function App() {
 
     if (list.length === 0) {
       return (
-        <View style={{ flex: 1, minHeight: 340, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 40 }}>
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
-                padding: 28,
-                alignItems: 'center',
-                width: '100%',
-                maxWidth: 360,
-              },
-            ]}
-          >
-            <View
-              style={{
-                width: 60,
-                height: 60,
-                borderRadius: 30,
-                backgroundColor: '#EEF2FF',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 14,
-              }}
-            >
-              <Clock size={28} color="#4F46E5" strokeWidth={1.75} />
-            </View>
-            <Text style={[styles.cardTitle, { color: theme.text, textAlign: 'center', marginBottom: 6 }]}>
-              No Renewal Records Found
-            </Text>
-            <Text style={[styles.rowSub, { color: theme.textMuted, textAlign: 'center', lineHeight: 20, marginBottom: 18 }]}>
-              There are currently no expiring or lapsed policies requiring renewal.
-            </Text>
-            <TouchableOpacity
-              onPress={syncAll}
-              style={[styles.actionBtn, { backgroundColor: theme.brand || '#4F46E5', paddingHorizontal: 20, paddingVertical: 10 }]}
-            >
-              <RefreshCw size={14} color="#FFFFFF" strokeWidth={2} />
-              <Text style={styles.actionBtnText}>Refresh</Text>
-            </TouchableOpacity>
-          </View>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+          <EmptyStateCard
+            icon={<Clock size={22} color="#6366F1" />}
+            title="No Renewal Records Found"
+            subtitle="There are currently no expiring or lapsed policies requiring renewal."
+          />
         </View>
       );
     }

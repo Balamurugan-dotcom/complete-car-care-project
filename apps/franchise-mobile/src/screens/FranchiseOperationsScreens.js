@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, TextInput, Alert, RefreshControl } from 'react-native';
 import { Search, Users, Wallet, CheckCircle2, Phone } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import TechnicianRegistrationModal from '../components/TechnicianRegistrationModal';
 
 export function FranchiseBookingsScreen({ bookings = [], onAcceptBooking, onRejectBooking, onAssignTech }) {
   const [filter, setFilter] = useState('All');
@@ -64,11 +65,14 @@ export function FranchiseBookingsScreen({ bookings = [], onAcceptBooking, onReje
         ) : (
           filtered.map((b) => {
             const targetId = b.backendId || b.id;
+            const rawStatus = String(b.rawStatus || '').toLowerCase();
+            const statusText = String(b.status || '').toLowerCase();
             const isPendingDecision =
-              ['booked', 'pending', 'awaiting_payment'].includes(b.rawStatus) || b.status === 'Pending';
+              ['booked', 'pending', 'awaiting_payment'].includes(rawStatus) || statusText === 'pending';
             const canAssign =
-              !b.technician &&
-              !['cancelled', 'completed', 'delivered', 'qc_approved'].includes(b.rawStatus);
+              !isPendingDecision &&
+              !['cancelled', 'rejected', 'completed', 'delivered', 'qc_approved'].includes(rawStatus) &&
+              !['cancelled', 'rejected', 'completed'].includes(statusText);
             return (
               <View key={targetId} style={styles.card}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -81,31 +85,61 @@ export function FranchiseBookingsScreen({ bookings = [], onAcceptBooking, onReje
                   </View>
                   <Text style={styles.amount}>₹{b.amount}</Text>
                 </View>
-                <View style={styles.cardFooter}>
-                  <Text style={styles.cardSub}>Tech: {b.technician || 'Unassigned'}</Text>
-                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-                    {isPendingDecision && onAcceptBooking ? (
-                      <TouchableOpacity
-                        style={[styles.assignBtn, { backgroundColor: COLORS.success }]}
-                        onPress={() => onAcceptBooking(targetId, b.id)}
-                      >
-                        <Text style={styles.assignBtnText}>Accept</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                    {isPendingDecision && onRejectBooking ? (
-                      <TouchableOpacity
-                        style={[styles.assignBtn, { backgroundColor: COLORS.emergency }]}
-                        onPress={() => onRejectBooking(targetId, b.id)}
-                      >
-                        <Text style={styles.assignBtnText}>Reject</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                    {canAssign && onAssignTech ? (
-                      <TouchableOpacity style={styles.assignBtn} onPress={() => onAssignTech(targetId, b.id)}>
-                        <Text style={styles.assignBtnText}>Assign Tech</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                  </View>
+                <View style={{ borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, marginTop: 8 }}>
+                  <Text style={[styles.cardSub, { marginBottom: (isPendingDecision || (canAssign && onAssignTech)) ? 10 : 0 }]}>
+                    Tech: {b.technician || 'Unassigned'}
+                  </Text>
+                  {isPendingDecision && (onAcceptBooking || onRejectBooking) ? (
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      {onAcceptBooking ? (
+                        <TouchableOpacity
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#16A34A',
+                            paddingVertical: 10,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          onPress={() => onAcceptBooking(targetId, b.id)}
+                        >
+                          <Text style={[styles.assignBtnText, { textAlign: 'center' }]}>Accept</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {onRejectBooking ? (
+                        <TouchableOpacity
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#DC2626',
+                            paddingVertical: 10,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                          onPress={() => onRejectBooking(targetId, b.id)}
+                        >
+                          <Text style={[styles.assignBtnText, { textAlign: 'center' }]}>Reject</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  ) : null}
+                  {canAssign && onAssignTech ? (
+                    <TouchableOpacity
+                      style={{
+                        width: '100%',
+                        backgroundColor: '#EA580C',
+                        paddingVertical: 10,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                      onPress={() => onAssignTech(targetId, b.id)}
+                    >
+                      <Text style={[styles.assignBtnText, { textAlign: 'center' }]}>
+                        {b.technician ? 'Reassign Tech' : 'Assign Tech'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               </View>
             );
@@ -116,8 +150,10 @@ export function FranchiseBookingsScreen({ bookings = [], onAcceptBooking, onReje
   );
 }
 
-export function FranchiseTechniciansScreen({ technicians = [], onToggleTech, onRefresh }) {
+export function FranchiseTechniciansScreen({ technicians = [], onToggleTech, onRefresh, franchiseCode = 'CCCP' }) {
   const [refreshing, setRefreshing] = useState(false);
+  const [search, setSearch] = useState('');
+  const [regModalVisible, setRegModalVisible] = useState(false);
 
   const handleRefresh = async () => {
     if (!onRefresh) return;
@@ -129,26 +165,102 @@ export function FranchiseTechniciansScreen({ technicians = [], onToggleTech, onR
     }
   };
 
+  const filteredTechnicians = (technicians || []).filter((t) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(t.name || '').toLowerCase().includes(q) ||
+      String(t.code || '').toLowerCase().includes(q) ||
+      String(t.phone || t.mobile || '').toLowerCase().includes(q) ||
+      String(t.skills || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
         <Text style={styles.headerTitle}>Technicians ({technicians.length})</Text>
+        <TouchableOpacity
+          onPress={() => setRegModalVisible(true)}
+          style={{
+            backgroundColor: '#EA580C',
+            borderRadius: 10,
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+          }}
+        >
+          <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>+ Add Technician</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: '#FFFFFF',
+          borderWidth: 1,
+          borderColor: '#E2E8F0',
+          borderRadius: 12,
+          marginHorizontal: 16,
+          marginTop: 12,
+          marginBottom: 4,
+          paddingHorizontal: 12,
+          gap: 8,
+        }}
+      >
+        <Search size={18} color="#94A3B8" strokeWidth={1.75} />
+        <TextInput
+          style={{ flex: 1, paddingVertical: 10, fontSize: 14, color: '#0F172A' }}
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search technician name, code, phone..."
+          placeholderTextColor="#94A3B8"
+        />
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { flexGrow: 1 }]}
         refreshControl={
           onRefresh ? (
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={COLORS.primary} />
           ) : undefined
         }
       >
-        {technicians.length === 0 ? (
-          <View style={styles.card}>
-            <Text style={styles.cardSub}>No technicians assigned to this franchise center yet.</Text>
+        {filteredTechnicians.length === 0 ? (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 48, paddingHorizontal: 20 }}>
+            <View
+              style={[
+                styles.card,
+                {
+                  alignItems: 'center',
+                  padding: 28,
+                  width: '100%',
+                },
+              ]}
+            >
+              <View
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: 28,
+                  backgroundColor: '#FFF7ED',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 12,
+                }}
+              >
+                <Users size={26} color="#EA580C" strokeWidth={1.75} />
+              </View>
+              <Text style={[styles.cardTitle, { textAlign: 'center', marginBottom: 6 }]}>
+                {technicians.length === 0 ? 'No technicians added yet' : 'No technicians found'}
+              </Text>
+              <Text style={[styles.cardSub, { textAlign: 'center', lineHeight: 20 }]}>
+                Tap &apos;+ Add Technician&apos; to register a new technician for your center.
+              </Text>
+            </View>
           </View>
         ) : (
-          technicians.map((t) => (
+          filteredTechnicians.map((t) => (
             <View key={t.id} style={styles.card}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <View style={styles.techAvatar}>
@@ -173,6 +285,13 @@ export function FranchiseTechniciansScreen({ technicians = [], onToggleTech, onR
           ))
         )}
       </ScrollView>
+
+      <TechnicianRegistrationModal
+        visible={regModalVisible}
+        onClose={() => setRegModalVisible(false)}
+        onSuccess={onRefresh}
+        franchiseCode={franchiseCode}
+      />
     </View>
   );
 }

@@ -1,12 +1,65 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Modal, Animated } from 'react-native';
-import { Building2, Bell, ShieldCheck, HelpCircle, Headphones, LogOut, ChevronRight, X } from 'lucide-react-native';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Modal, Animated, RefreshControl, ActivityIndicator, Image, SafeAreaView } from 'react-native';
+import { Building2, Bell, ShieldCheck, HelpCircle, Headphones, LogOut, ChevronRight, ChevronLeft, X, Eye, EyeOff, FileText, Copy } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import { fetchProfileApi } from '../services/api';
+
+function DetailRow({ label, value }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#F1F5F9', gap: 12 }}>
+      <Text style={{ fontSize: 13, color: '#64748B', flex: 0.9 }}>{label}</Text>
+      <Text style={{ fontSize: 13, fontWeight: '600', color: '#0F172A', flex: 1.1, textAlign: 'right' }}>{value}</Text>
+    </View>
+  );
+}
 
 export default function FranchiseProfileScreen({ user, onLogout }) {
   const [popup, setPopup] = useState(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [profileData, setProfileData] = useState(user || {});
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [refreshingProfile, setRefreshingProfile] = useState(false);
+  const [showAccNum, setShowAccNum] = useState(false);
+  const [previewUri, setPreviewUri] = useState(null);
   const scaleAnim = useRef(new Animated.Value(0.92)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+
+  const fetchLatestProfile = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshingProfile(true);
+    else setLoadingProfile(true);
+    try {
+      const fetched = await fetchProfileApi();
+      const userObj = fetched?.user || fetched?.profile || fetched || {};
+      if (userObj && typeof userObj === 'object') {
+        setProfileData((prev) => ({ ...prev, ...userObj }));
+      }
+    } catch {
+      // Fall back to cached user prop
+    } finally {
+      setLoadingProfile(false);
+      setRefreshingProfile(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchLatestProfile(false);
+  }, [fetchLatestProfile]);
+
+  useEffect(() => {
+    if (detailsOpen) {
+      fetchLatestProfile(false);
+    }
+  }, [detailsOpen, fetchLatestProfile]);
+
+  const handleCopyReferral = (code) => {
+    if (!code) return;
+    setPopup({
+      title: 'Referral Code',
+      message: `Your referral code is "${code}".`,
+      icon: ShieldCheck,
+      showCancel: false,
+    });
+  };
 
   useEffect(() => {
     if (popup) {
@@ -62,18 +115,30 @@ export default function FranchiseProfileScreen({ user, onLogout }) {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.profileCard}>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => setDetailsOpen(true)}
+          style={styles.profileCard}
+        >
           <View style={styles.avatar}>
             <Building2 size={28} color={COLORS.primary} strokeWidth={1.9} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{user?.shopName || user?.franchiseName || 'CCCP Service Center'}</Text>
+            <Text style={styles.name}>{profileData?.shopName || profileData?.franchiseName || user?.shopName || 'CCCP Service Center'}</Text>
             <Text style={styles.sub}>
-              Owner: {user?.name || '—'}{user?.userCode ? `  •  ID: ${user.userCode}` : ''}
+              Owner: {profileData?.name || user?.name || '—'}
+              {(profileData?.franchiseCode || profileData?.partnerCode || profileData?.userCode || user?.franchiseCode || user?.userCode)
+                ? `  •  ID: ${profileData?.franchiseCode || profileData?.partnerCode || profileData?.userCode || user?.franchiseCode || user?.userCode}`
+                : ''}
             </Text>
-            <Text style={styles.sub}>{user?.phone || user?.mobile ? `+91 ${user.phone || user.mobile}` : user?.email || ''}</Text>
+            <Text style={styles.sub}>
+              {(profileData?.phone || profileData?.mobile || user?.phone || user?.mobile)
+                ? `+91 ${profileData?.phone || profileData?.mobile || user?.phone || user?.mobile}`
+                : (profileData?.email || user?.email || '')}
+            </Text>
           </View>
-        </View>
+          <ChevronRight size={20} color={COLORS.textSecondary} strokeWidth={1.75} />
+        </TouchableOpacity>
 
         <View style={styles.menuCard}>
           {menu.map((m, idx) => {
@@ -102,6 +167,173 @@ export default function FranchiseProfileScreen({ user, onLogout }) {
           © Copyright reserved to Forge India Connect Pvt. Ltd.
         </Text>
       </ScrollView>
+
+      {/* Franchise Profile Details Modal */}
+      <Modal visible={detailsOpen} animationType="slide" onRequestClose={() => setDetailsOpen(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', gap: 10 }}>
+            <TouchableOpacity onPress={() => setDetailsOpen(false)} style={{ padding: 4 }}>
+              <ChevronLeft size={24} color="#0F172A" />
+            </TouchableOpacity>
+            <Text style={{ fontSize: 18, fontWeight: '700', color: '#0F172A', flex: 1 }}>My Profile</Text>
+            <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>
+                {profileData?.kycStatus === 'verified' ? 'Verified • Active' : (profileData?.kycStatus || 'Active')}
+              </Text>
+            </View>
+          </View>
+
+          {loadingProfile ? (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+              <ActivityIndicator size="large" color="#EA580C" />
+            </View>
+          ) : (
+            <ScrollView
+              contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 32 }}
+              refreshControl={<RefreshControl refreshing={refreshingProfile} onRefresh={() => fetchLatestProfile(true)} tintColor="#EA580C" />}
+            >
+              {/* Header Profile Banner */}
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0', flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: '#EA580C', alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontSize: 22, fontWeight: '800', color: '#FFFFFF' }}>
+                    {String(profileData?.name || 'V').charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>{profileData?.name || '—'}</Text>
+                  <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                    Franchise Owner • {profileData?.franchiseCode || profileData?.partnerCode || profileData?.userCode || '—'} • {profileData?.city || '—'} • Active
+                  </Text>
+                  <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                    {profileData?.email || '—'} • {profileData?.phone || profileData?.mobile || '—'}
+                  </Text>
+                </View>
+              </View>
+
+              {/* 1. Personal Information */}
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#EA580C', marginBottom: 8 }}>1. Personal Information</Text>
+                <DetailRow label="Full Name" value={profileData?.name || '—'} />
+                <DetailRow label="Email Address" value={profileData?.email || '—'} />
+                <DetailRow label="Mobile Number" value={profileData?.phone || profileData?.mobile || '—'} />
+                <DetailRow label="Alternate Contact" value={profileData?.altPhone || profileData?.alternatePhone || 'Not provided'} />
+                <DetailRow label="Date of Birth" value={profileData?.dob || 'Not provided'} />
+                <DetailRow label="Gender" value={profileData?.gender || 'Not provided'} />
+                <DetailRow label="Street Address" value={profileData?.address || profileData?.streetAddress || '—'} />
+                <DetailRow label="City & State" value={[profileData?.city, profileData?.state].filter(Boolean).join(', ') || '—'} />
+                <DetailRow label="PIN Code" value={profileData?.pincode || '—'} />
+              </View>
+
+              {/* 2. Role & Assignment */}
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#EA580C', marginBottom: 8 }}>2. Role & Assignment</Text>
+                <DetailRow label="Portal Role" value="Franchise Owner" />
+                <DetailRow label="Employee / Partner Code" value={profileData?.franchiseCode || profileData?.partnerCode || profileData?.userCode || '—'} />
+                <DetailRow label="Designation" value={profileData?.designation || 'Franchise Managing Partner'} />
+                <DetailRow label="Assigned Zone / Hub" value={profileData?.zone || profileData?.city || '—'} />
+                <DetailRow label="Work Shift" value={profileData?.workShift || 'General (9 AM - 6 PM)'} />
+                <DetailRow label="Member Since" value={profileData?.createdAt ? new Date(profileData.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '26 Dec 2026'} />
+              </View>
+
+              {/* 3. Linked Franchise Hub & Referral Code */}
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#EA580C', marginBottom: 8 }}>3. Linked Franchise Hub & Referral</Text>
+                <DetailRow label="Linked Franchise Hub" value={`${profileData?.shopName || profileData?.franchiseName || '—'} (${profileData?.franchiseCode || profileData?.partnerCode || '—'})`} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8 }}>
+                  <Text style={{ fontSize: 13, color: '#64748B' }}>Personal Referral Code</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A', backgroundColor: '#F8FAFC', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                      {profileData?.referralCode || 'FIC-FRN-6631'}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => handleCopyReferral(profileData?.referralCode || 'FIC-FRN-6631')}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFF7ED', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: '#FDBA74' }}
+                    >
+                      <Copy size={13} color="#EA580C" />
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: '#EA580C' }}>Copy</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#EA580C', marginBottom: 8 }}>2. Workshop / Service Center Details</Text>
+                <DetailRow label="Workshop Name" value={profileData?.shopName || profileData?.franchiseName || '—'} />
+                <DetailRow label="Franchise Code" value={profileData?.franchiseCode || profileData?.userCode || profileData?.franchiseId || '—'} />
+                <DetailRow label="Street Address" value={profileData?.address || profileData?.streetAddress || '—'} />
+                <DetailRow label="City / District" value={[profileData?.city, profileData?.district].filter(Boolean).join(', ') || '—'} />
+                <DetailRow label="State & PIN" value={[profileData?.state, profileData?.pincode].filter(Boolean).join(' - ') || '—'} />
+                <DetailRow label="Operating Hours" value={profileData?.operatingHours || '08:30 AM - 08:00 PM'} />
+                <DetailRow label="Working Days" value={profileData?.workingDays || 'Mon - Sun'} />
+                <DetailRow label="Service Bays" value={profileData?.serviceBays ? `${profileData.serviceBays} Bays` : '—'} />
+                <DetailRow label="Supported Vehicles" value={Array.isArray(profileData?.vehicleTypes) ? profileData.vehicleTypes.join(', ') : (profileData?.vehicleTypes || 'Four Wheeler, Two Wheeler')} />
+              </View>
+
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#EA580C', marginBottom: 8 }}>3. KYC & Bank Account Details</Text>
+                <DetailRow label="GST Number" value={profileData?.gstNumber || '—'} />
+                <DetailRow label="PAN Number" value={profileData?.panNumber || '—'} />
+                <DetailRow label="Trade / Shop License" value={profileData?.tradeLicenseNumber || profileData?.licenseNumber || '—'} />
+                <DetailRow label="Account Holder" value={profileData?.bankAccountHolder || profileData?.name || '—'} />
+                <DetailRow label="Bank Name" value={profileData?.bankName || '—'} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                  <Text style={{ fontSize: 13, color: '#64748B' }}>Account Number</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: '#0F172A' }}>
+                      {profileData?.bankAccountNumber
+                        ? showAccNum
+                          ? profileData.bankAccountNumber
+                          : `•••• •••• ${String(profileData.bankAccountNumber).slice(-4)}`
+                        : '—'}
+                    </Text>
+                    {profileData?.bankAccountNumber ? (
+                      <TouchableOpacity onPress={() => setShowAccNum((s) => !s)}>
+                        {showAccNum ? <EyeOff size={15} color="#64748B" /> : <Eye size={15} color="#64748B" />}
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+                <DetailRow label="IFSC Code" value={profileData?.ifscCode || '—'} />
+              </View>
+
+              <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#EA580C', marginBottom: 8 }}>4. Registration Documents & Photos</Text>
+                {[
+                  { label: 'Workshop Photo', uri: profileData?.workshopPhoto || profileData?.shopPhoto },
+                  { label: 'Owner ID Proof', uri: profileData?.ownerIdProof || profileData?.idProof },
+                  { label: 'Shop / Trade License', uri: profileData?.tradeLicenseDoc || profileData?.licenseDoc },
+                  { label: 'Cancelled Cheque / Passbook', uri: profileData?.cancelledCheque },
+                  { label: 'Signed MOU / SLA', uri: profileData?.mouDocument },
+                ].map((doc) => (
+                  <TouchableOpacity
+                    key={doc.label}
+                    disabled={!doc.uri}
+                    onPress={() => doc.uri && setPreviewUri(doc.uri)}
+                    style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <FileText size={16} color={doc.uri ? '#EA580C' : '#94A3B8'} />
+                      <Text style={{ fontSize: 13, color: '#0F172A', fontWeight: '500' }}>{doc.label}</Text>
+                    </View>
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: doc.uri ? '#EA580C' : '#94A3B8' }}>
+                      {doc.uri ? 'View' : 'Not Uploaded'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+          )}
+        </SafeAreaView>
+      </Modal>
+
+      <Modal visible={Boolean(previewUri)} transparent animationType="fade" onRequestClose={() => setPreviewUri(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+          <TouchableOpacity onPress={() => setPreviewUri(null)} style={{ position: 'absolute', top: 44, right: 20, padding: 8 }}>
+            <X size={28} color="#FFFFFF" />
+          </TouchableOpacity>
+          {previewUri ? <Image source={{ uri: previewUri }} style={{ width: '100%', height: '75%' }} resizeMode="contain" /> : null}
+        </View>
+      </Modal>
 
       <Modal visible={Boolean(popup)} transparent animationType="none" onRequestClose={() => setPopup(null)}>
         <View style={styles.popupOverlay}>

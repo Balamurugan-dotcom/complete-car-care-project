@@ -3964,6 +3964,36 @@ offlineHandler.post('/insurance/leads/:id/pay', authorizeRoles('customer'), (req
   }
   lead.updatedAt = new Date().toISOString();
 
+  if (Array.isArray(state.ledgerEntries)) {
+    const exists = state.ledgerEntries.some(
+      (e) => e.referenceType === 'InsuranceLead' && e.referenceId === lead._id && e.direction === 'credit'
+    );
+    if (!exists) {
+      state.ledgerEntries.unshift({
+        _id: `ldg-ins-${Date.now()}`,
+        txnCode: `TXN-INS-${txnSuffix}`,
+        direction: 'credit',
+        category: 'insurance_commission',
+        referenceType: 'InsuranceLead',
+        referenceId: lead._id,
+        referenceCode: `${lead.leadCode} • ${lead.vehicleRegNo || 'Insurance Policy'}`,
+        paymentStage: 'FULL',
+        userId: { _id: req.user._id, name: req.user.name, phone: req.user.phone, role: req.user.role },
+        userRole: req.user.role || 'customer',
+        franchiseId: null,
+        grossAmount: payableAmount,
+        appliedCommissionRate: 0,
+        royaltyAmount: Number(lead.ficEarnings || 0),
+        netAmount: payableAmount,
+        netPayable: 0,
+        gatewayOrBankRef: lead.paymentTransactionId,
+        settlementStatus: 'collected_in_fic',
+        notes: `Car insurance quote paid via ${paymentMethod} for ${lead.vehicleRegNo || lead.customerName}${lead.idvAmount ? ` (IDV ₹${Number(lead.idvAmount).toLocaleString('en-IN')})` : ''}`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+
   const serialized = serializeLeadForClient(lead);
   emitRealtimeEvent({
     event: 'insurance:updated',
@@ -4056,8 +4086,10 @@ offlineHandler.get('/insurance/leads/:id/document', (req, res) => {
     return fail(res, 'Policy document has not been uploaded by the Insurance Supervisor yet', 404);
   }
 
+  const wantInline = req.query.inline === '1' || req.query.view === '1' || req.query.disposition === 'inline';
+  const disposition = wantInline ? 'inline' : 'attachment';
   res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  res.setHeader('Content-Disposition', `${disposition}; filename="${fileName}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
   return res.status(200).send(fileBuffer);

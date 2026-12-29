@@ -4500,6 +4500,7 @@ export function InsuranceDetailsPage() {
     submitInsuranceLead,
     payInsuranceLead,
     downloadInsuranceDocument,
+    viewInsuranceDocument,
   } = useCustomer();
   const [searchParams] = useSearchParams();
   const initialPlanParam = searchParams.get('planType') || '';
@@ -4552,6 +4553,8 @@ export function InsuranceDetailsPage() {
   const [payError, setPayError] = useState('');
   const [payReceipt, setPayReceipt] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [viewingId, setViewingId] = useState(null);
+  const [policyPreview, setPolicyPreview] = useState(null);
   const [downloadFeedback, setDownloadFeedback] = useState('');
 
   useEffect(() => {
@@ -4657,6 +4660,34 @@ export function InsuranceDetailsPage() {
     if (!res.success) {
       setDownloadFeedback(res.message || 'Unable to download your policy document right now.');
     }
+  };
+
+  const handleViewPolicy = async (lead) => {
+    const id = lead._id || lead.id;
+    setViewingId(id);
+    setDownloadFeedback('');
+    const fallbackName =
+      lead.policyDocumentName ||
+      `${String(lead.vehicleRegNo || 'Vehicle').replace(/\s+/g, '_')}_Car_Insurance_Policy.pdf`;
+    const res = await viewInsuranceDocument(id, fallbackName);
+    setViewingId(null);
+    if (!res.success) {
+      setDownloadFeedback(res.message || 'Unable to preview your policy document right now.');
+      return;
+    }
+    setPolicyPreview({
+      lead,
+      blobUrl: res.blobUrl,
+      fileName: res.fileName,
+      mimeType: res.mimeType,
+    });
+  };
+
+  const closePolicyPreview = () => {
+    if (policyPreview?.blobUrl) {
+      URL.revokeObjectURL(policyPreview.blobUrl);
+    }
+    setPolicyPreview(null);
   };
 
   const handleSubmit = async (e) => {
@@ -5574,7 +5605,25 @@ export function InsuranceDetailsPage() {
                                       </div>
                                     </div>
                                   </div>
-                                <div className="flex justify-end">
+                                <div className="flex flex-wrap justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={viewingId === (lead._id || lead.id)}
+                                    onClick={() => handleViewPolicy(lead)}
+                                    className="w-auto py-2.5 px-4 rounded-lg border border-[#0B2545] bg-white hover:bg-[#0B2545]/5 disabled:opacity-60 text-[#0B2545] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                  >
+                                    {viewingId === (lead._id || lead.id) ? (
+                                      <>
+                                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                                        Loading...
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="w-4 h-4" strokeWidth={1.75} />
+                                        View Policy
+                                      </>
+                                    )}
+                                  </button>
                                   <button
                                     type="button"
                                     disabled={downloadingId === (lead._id || lead.id)}
@@ -5902,6 +5951,65 @@ export function InsuranceDetailsPage() {
         </div>,
         document.body
       )}
+
+      {/* Inline Policy PDF / Document Viewer Modal */}
+      {policyPreview &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+            <div className="fixed inset-0" onClick={closePolicyPreview} aria-hidden="true" />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="policy-preview-title"
+              className="relative z-10 w-full max-w-4xl h-[88vh] flex flex-col rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-3.5 bg-[#0B2545] text-white flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <h3 id="policy-preview-title" className="text-sm font-bold text-white truncate">
+                    {policyPreview.fileName}
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    {policyPreview.lead?.vehicleRegNo || 'Car Insurance Policy'} · {policyPreview.lead?.planType || 'Insurance'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadPolicy(policyPreview.lead)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    Download
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closePolicyPreview}
+                    aria-label="Close policy preview"
+                    className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" strokeWidth={1.75} />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 bg-slate-100 overflow-auto flex items-center justify-center p-2">
+                {String(policyPreview.mimeType || '').startsWith('image/') ? (
+                  <img
+                    src={policyPreview.blobUrl}
+                    alt={policyPreview.fileName}
+                    className="max-w-full max-h-full object-contain rounded-lg shadow"
+                  />
+                ) : (
+                  <iframe
+                    src={policyPreview.blobUrl}
+                    title={policyPreview.fileName}
+                    className="w-full h-full rounded-lg bg-white border border-slate-200"
+                  />
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

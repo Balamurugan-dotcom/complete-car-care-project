@@ -544,6 +544,36 @@ export function CustomerProvider({ children }) {
     [authToken]
   );
 
+  const viewInsuranceDocument = useCallback(
+    async (leadId, fallbackName = 'Car_Insurance_Policy.pdf') => {
+      if (!authToken) {
+        return { success: false, message: 'Please log in to view your insurance policy.' };
+      }
+      try {
+        const res = await fetch(`${API_BASE}/insurance/leads/${leadId}/document?inline=1`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (!res.ok) {
+          const errPayload = await res.json().catch(() => ({}));
+          return {
+            success: false,
+            message: errPayload?.message || 'Policy document is not available to view yet.',
+          };
+        }
+        const blob = await res.blob();
+        const disposition = res.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename="?([^";]+)"?/i);
+        const fileName = (match && match[1]) || fallbackName;
+        const mimeType = blob.type || res.headers.get('Content-Type') || 'application/pdf';
+        const blobUrl = URL.createObjectURL(blob);
+        return { success: true, blobUrl, fileName, mimeType };
+      } catch {
+        return { success: false, message: 'Network error while loading your insurance policy.' };
+      }
+    },
+    [authToken]
+  );
+
   const hydrateUserProfile = useCallback((user, fallback = {}) => {
     const displayName = user.name || fallback.name || 'Customer';
     const locationStr = [
@@ -1105,6 +1135,7 @@ export function CustomerProvider({ children }) {
         submitInsuranceLead,
         payInsuranceLead,
         downloadInsuranceDocument,
+        viewInsuranceDocument,
         login,
         register,
         logout,

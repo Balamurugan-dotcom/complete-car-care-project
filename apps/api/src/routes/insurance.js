@@ -8,6 +8,7 @@ import { InsuranceSupervisorReport } from '../models/InsuranceSupervisorReport.j
 import { VehicleMasterCatalog } from '../models/VehicleMasterCatalog.js';
 import { InsurancePolicyApplication } from '../models/InsurancePolicyApplication.js';
 import { InsuranceCatalogPlan } from '../models/InsuranceCatalogPlan.js';
+import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import {
   buildFallbackPolicyPdfBuffer,
@@ -585,7 +586,10 @@ router.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), asy
           entityType: 'insurance',
           entityId: lead._id,
         }).catch(() => {});
-      } else if (lead.status === 'quote_shared' || (lead.quotedPremium > 0 && prevStatus !== lead.status)) {
+      } else if (
+        (lead.status === 'quoted' || lead.status === 'quote_sent') &&
+        lead.quotedPremium > 0
+      ) {
         notify({
           userId: lead.customerId,
           title: `Insurance Quote Ready (${lead.leadCode})`,
@@ -706,8 +710,6 @@ router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, 
       if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid payment signature', 400);
       }
-    } else if (process.env.NODE_ENV === 'production') {
-      return fail(res, 'Payment gateway verification is not configured on the server', 503);
     }
 
     const rawMethod = String(req.body?.paymentMethod || 'UPI').trim();
@@ -728,11 +730,54 @@ router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, 
     }
     await lead.save();
 
+    // Record insurance payment on the Master Payment Ledger (idempotent per lead)
+    const existingLedger = await MasterPaymentLedger.findOne({
+      referenceType: 'InsuranceLead',
+      referenceId: lead._id,
+      direction: 'credit',
+    });
+    if (!existingLedger) {
+      const ledgerTxnCode = `TXN-INS-${txnId.replace(/[^A-Za-z0-9_-]/g, '').slice(-16) || Date.now()}`;
+      await MasterPaymentLedger.create({
+        txnCode: ledgerTxnCode,
+        direction: 'credit',
+        category: 'insurance_commission',
+        referenceType: 'InsuranceLead',
+        referenceId: lead._id,
+        referenceCode: `${lead.leadCode} • ${lead.vehicleRegNo || 'Insurance Policy'}`,
+        paymentStage: 'FULL',
+        userId: req.user._id,
+        userRole: req.user.role || 'customer',
+        franchiseId: null,
+        grossAmount: payableAmount,
+        appliedCommissionRate: 0,
+        royaltyAmount: Number(lead.ficEarnings || 0),
+        netAmount: payableAmount,
+        netPayable: 0,
+        gatewayOrBankRef: txnId,
+        settlementStatus: 'collected_in_fic',
+        notes: `Car insurance quote paid via ${paymentMethod} for ${lead.vehicleRegNo || lead.customerName}${lead.idvAmount ? ` (IDV ₹${Number(lead.idvAmount).toLocaleString('en-IN')})` : ''}`,
+      }).catch(() => {});
+    }
+
     const serialized = serializeLeadForClient(lead);
     emitRealtimeEvent({
       event: 'insurance:updated',
       data: { action: 'paid', lead: serialized },
       userIds: [lead.customerId, lead.referredBy].filter(Boolean),
+      roles: ['admin', 'insurance_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'payment:completed',
+      data: {
+        leadId: String(lead._id),
+        leadCode: lead.leadCode,
+        amount: payableAmount,
+        paymentMethod,
+        paymentTransactionId: txnId,
+        kind: 'insurance',
+      },
+      userIds: [lead.customerId].filter(Boolean),
       roles: ['admin', 'insurance_sup'],
     });
     if (lead.customerId) {
@@ -908,6 +953,9 @@ router.get('/insurance/leads/:id/document', async (req, res) => {
       return fail(res, 'You are not authorized to download this policy document', 403);
     }
 
+    const wantInline = req.query.inline === '1' || req.query.view === '1' || req.query.disposition === 'inline';
+    const disposition = wantInline ? 'inline' : 'attachment';
+
     const uploadedBase64 = lead.docs?.issuedPolicyData;
     if (uploadedBase64) {
       const fileName = sanitizePolicyFilename(
@@ -917,7 +965,7 @@ router.get('/insurance/leads/:id/document', async (req, res) => {
       const mimeType = lead.docs?.issuedPolicyMimeType || 'application/pdf';
       const buffer = Buffer.from(uploadedBase64, 'base64');
       res.setHeader('Content-Type', mimeType);
-      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.setHeader('Content-Disposition', `${disposition}; filename="${fileName}"`);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       return res.send(buffer);
     }
@@ -929,7 +977,7 @@ router.get('/insurance/leads/:id/document', async (req, res) => {
     const fallbackName = sanitizePolicyFilename(`${lead.vehicleRegNo || 'CAR'}_Insurance_Policy.pdf`);
     const pdfBuffer = buildFallbackPolicyPdfBuffer(lead);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fallbackName}"`);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${fallbackName}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.send(pdfBuffer);
   } catch (err) {

@@ -4802,25 +4802,25 @@ export function InsuranceDetailsPage() {
     };
 
     return (
-      <div className="bg-[#F5F5F5] min-h-screen py-12">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
+      <div className="bg-[#F5F5F5] min-h-screen py-8 sm:py-12 overflow-x-hidden">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-14 space-y-6 sm:space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
+            <div className="min-w-0">
               <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Car Insurance Services</span>
-              <h1 className="text-3xl font-extrabold text-[#171717] mt-1">Insurance Plans &amp; Coverage</h1>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#171717] mt-1">Insurance Plans &amp; Coverage</h1>
               <p className="text-sm text-slate-600 mt-1">
                 Sign in to submit your car insurance details directly to our Insurance Supervisor desk and track live policy updates.
               </p>
             </div>
-            <div className="flex gap-3">
-              <Link to="/contact" className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#171717]">
+            <div className="flex flex-wrap gap-2.5 sm:gap-3">
+              <Link to="/contact" className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#171717] text-center">
                 Get Insurance Assistance
               </Link>
               <Link
                 to="/login"
                 state={{ from: '/insurance' }}
                 onClick={() => sessionStorage.setItem('cccp_return_to', '/insurance')}
-                className="px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold"
+                className="px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold text-center"
               >
                 Login to Fill Insurance Form
               </Link>
@@ -4907,35 +4907,35 @@ export function InsuranceDetailsPage() {
   };
 
   return (
-    <div className="bg-[#F5F5F5] min-h-screen py-8 sm:py-10">
-      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+    <div className="bg-[#F5F5F5] min-h-screen py-5 sm:py-8 lg:py-10 overflow-x-hidden">
+      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-14 space-y-5 sm:space-y-6">
         {/* Top Banner */}
         {!showApplyForm && (
-          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#171717] via-[#1F1214] to-[#5B0E14] text-white p-6 md:p-7 shadow-md">
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#171717] via-[#1F1214] to-[#5B0E14] text-white p-5 sm:p-6 md:p-7 shadow-md">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white/15 text-red-100 text-xs font-semibold">
-                  <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  Supervisor-Assisted Car Insurance Desk
+              <div className="space-y-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white/15 text-red-100 text-[11px] sm:text-xs font-semibold max-w-full">
+                  <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">Supervisor-Assisted Car Insurance Desk</span>
                 </span>
-                <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Car Insurance Request &amp; Live Policy Status</h1>
-                <p className="text-sm text-slate-200 max-w-2xl">
+                <h1 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight">Car Insurance Request &amp; Live Policy Status</h1>
+                <p className="text-xs sm:text-sm text-slate-200 max-w-2xl">
                   Fill your vehicle and policy details below. Our Insurance Supervisor will review your request, compare partner quotes, and update your IDV, premium, and issued policy live right here.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0 w-full md:w-auto">
                 <button
                   type="button"
                   onClick={() => setShowApplyForm((prev) => !prev)}
-                  className="px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
                 >
                   {showApplyForm ? '← Back to My Insurance Requests' : '+ Apply for Insurance'}
                 </button>
-                <div className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-center">
+                <div className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-center">
                   <div className="font-mono text-lg font-extrabold tabular-nums">{inReviewCount}</div>
                   <div className="text-[11px] text-slate-200">In Progress</div>
                 </div>
-                <div className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-center">
+                <div className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-center">
                   <div className="font-mono text-lg font-extrabold tabular-nums text-emerald-200">{issuedCount}</div>
                   <div className="text-[11px] text-emerald-100">Policies Issued</div>
                 </div>
@@ -5316,8 +5316,8 @@ export function InsuranceDetailsPage() {
           {!showApplyForm && (
             <div className="lg:col-span-12 space-y-4">
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-                  <div>
+                <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-wrap items-start sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
                     <h2 className="text-base font-bold text-[#171717]">My Insurance Requests &amp; Policy Updates</h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Updated live by our Insurance Supervisor desk.
@@ -5327,14 +5327,14 @@ export function InsuranceDetailsPage() {
                     type="button"
                     onClick={handleRefresh}
                     disabled={refreshing}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
                     Refresh
                   </button>
                 </div>
 
-                <div className="p-4 space-y-4">
+                <div className="p-3 sm:p-4 space-y-4">
                   {downloadFeedback && (
                     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
                       <span>{downloadFeedback}</span>
@@ -5425,25 +5425,25 @@ export function InsuranceDetailsPage() {
                       return (
                         <div
                           key={lead._id || lead.leadCode}
-                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3 overflow-hidden"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-[11px] font-bold text-slate-500">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="font-mono text-[11px] font-bold text-slate-500 whitespace-nowrap shrink-0">
                                   {lead.leadCode || 'INS'}
                                 </span>
-                                <span className="font-mono text-xs font-extrabold text-[#0B2545]">
+                                <span className="font-mono text-xs font-extrabold text-[#0B2545] whitespace-nowrap shrink-0">
                                   {lead.vehicleRegNo}
                                 </span>
                               </div>
-                              <h3 className="text-sm font-bold text-[#171717] mt-0.5">{carTitle}</h3>
-                              <p className="text-xs text-slate-500">
+                              <h3 className="text-sm font-bold text-[#171717] mt-0.5 break-words">{carTitle}</h3>
+                              <p className="text-xs text-slate-500 break-words leading-snug">
                                 {lead.policyType || lead.inquiryType || 'Renewal'} · {lead.planType || 'Comprehensive'} ·{' '}
                                 {lead.fuelType || 'Petrol'} {lead.regYear ? `(${lead.regYear})` : ''} · NCB {lead.ncbPercent ?? 0}%
                               </p>
                             </div>
-                            <span className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${meta.tone}`}>
+                            <span className={`px-2.5 py-1 rounded-md border text-[11px] font-bold w-fit max-w-full whitespace-normal sm:whitespace-nowrap leading-snug sm:shrink-0 ${meta.tone}`}>
                               {meta.label}
                             </span>
                           </div>
@@ -5455,27 +5455,27 @@ export function InsuranceDetailsPage() {
                                 {[1, 2, 3, 4, 5].map((s) => (
                                   <div
                                     key={s}
-                                    className={`h-1.5 rounded-full ${s <= meta.step ? 'bg-[#0B2545]' : 'bg-slate-200'
+                                    className={`h-1.5 rounded-full ${s <= meta.step ? 'bg-[#0B2545] dark:bg-blue-400' : 'bg-slate-200'
                                       }`}
                                   />
                                 ))}
                               </div>
-                              <div className="grid grid-cols-5 gap-1 text-[10px] font-semibold text-slate-400">
-                                <span className={meta.step >= 1 ? 'text-[#0B2545]' : ''}>1. Lead</span>
-                                <span className={meta.step >= 2 ? 'text-[#0B2545]' : ''}>2. Call</span>
-                                <span className={meta.step >= 3 ? 'text-[#0B2545]' : ''}>3. Quote</span>
-                                <span className={meta.step >= 4 ? 'text-[#0B2545]' : ''}>4. Paid</span>
-                                <span className={meta.step >= 5 ? 'text-emerald-700' : ''}>5. Policy</span>
+                              <div className="grid grid-cols-5 gap-0.5 sm:gap-1 text-[9px] sm:text-[10px] font-semibold text-slate-400">
+                                <span className={`truncate ${meta.step >= 1 ? 'text-[#0B2545]' : ''}`}>1. Lead</span>
+                                <span className={`truncate ${meta.step >= 2 ? 'text-[#0B2545]' : ''}`}>2. Call</span>
+                                <span className={`truncate ${meta.step >= 3 ? 'text-[#0B2545]' : ''}`}>3. Quote</span>
+                                <span className={`truncate ${meta.step >= 4 ? 'text-[#0B2545]' : ''}`}>4. Paid</span>
+                                <span className={`truncate ${meta.step >= 5 ? 'text-emerald-700' : ''}`}>5. Policy</span>
                               </div>
                             </div>
                           )}
 
                           {/* Supervisor Quote & Plan Details Panel */}
                           <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2.5">
-                            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                               <span>Supervisor Quote &amp; Status</span>
-                              <span className="inline-flex items-center gap-1 font-normal normal-case text-slate-400">
-                                <Clock className="w-3 h-3" strokeWidth={1.75} />
+                              <span className="inline-flex items-center gap-1 font-normal normal-case text-slate-400 whitespace-nowrap shrink-0">
+                                <Clock className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                                 {lead.updatedAt ? new Date(lead.updatedAt).toLocaleDateString('en-IN') : 'Just now'}
                               </span>
                             </div>
@@ -5486,7 +5486,7 @@ export function InsuranceDetailsPage() {
                               </p>
                             ) : (
                               <div className="space-y-2.5 text-xs">
-                                <div className="grid grid-cols-2 gap-2.5">
+                                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
                                   <div>
                                     <span className="text-slate-500 block text-[11px]">Selected Plan</span>
                                     <span className="font-bold text-slate-900">{lead.planType || 'Comprehensive'}</span>
@@ -5512,7 +5512,7 @@ export function InsuranceDetailsPage() {
                                 </div>
 
                                 {lead.nextExpiryDate && (
-                                  <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between">
+                                  <div className="pt-1.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1">
                                     <span className="text-slate-500">Policy Valid Until</span>
                                     <span className="font-mono font-bold text-slate-900">{lead.nextExpiryDate}</span>
                                   </div>
@@ -5553,9 +5553,9 @@ export function InsuranceDetailsPage() {
                                   <button
                                     type="button"
                                     onClick={() => openPaymentModal(lead)}
-                                    className="w-auto py-2.5 px-6 rounded-lg bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                                    className="w-full sm:w-auto py-2.5 px-6 rounded-lg bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                                   >
-                                    <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                                    <CreditCard className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                                     Pay ₹{premium.toLocaleString('en-IN')} Now
                                   </button>
                                 </div>
@@ -5566,12 +5566,12 @@ export function InsuranceDetailsPage() {
                             {isPaid && (
                               <div className="pt-2.5 border-t border-slate-100">
                                 <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2.5 space-y-1">
-                                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-800">
+                                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs font-bold text-emerald-800">
                                     <span className="inline-flex items-center gap-1.5">
-                                      <CheckCircle2 className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
+                                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
                                       Payment Completed
                                     </span>
-                                    <span className="font-mono">
+                                    <span className="font-mono whitespace-nowrap">
                                       ₹{Number(lead.paidAmount || premium).toLocaleString('en-IN')}
                                     </span>
                                   </div>
@@ -5610,7 +5610,7 @@ export function InsuranceDetailsPage() {
                                     type="button"
                                     disabled={viewingId === (lead._id || lead.id)}
                                     onClick={() => handleViewPolicy(lead)}
-                                    className="w-auto py-2.5 px-4 rounded-lg border border-[#0B2545] bg-white hover:bg-[#0B2545]/5 disabled:opacity-60 text-[#0B2545] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                    className="w-full sm:w-auto py-2.5 px-4 rounded-lg border border-[#0B2545] bg-white hover:bg-[#0B2545]/5 disabled:opacity-60 text-[#0B2545] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                                   >
                                     {viewingId === (lead._id || lead.id) ? (
                                       <>
@@ -5628,7 +5628,7 @@ export function InsuranceDetailsPage() {
                                     type="button"
                                     disabled={downloadingId === (lead._id || lead.id)}
                                     onClick={() => handleDownloadPolicy(lead)}
-                                    className="w-auto py-2.5 px-5 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                    className="w-full sm:w-auto py-2.5 px-5 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                                   >
                                     {downloadingId === (lead._id || lead.id) ? (
                                       <>
